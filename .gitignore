@@ -1,1 +1,3 @@
 release.keystore
+app/src/main/jniLibs/
+app/src/main/assets/silero_vad.onnx

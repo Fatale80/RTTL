@@ -133,12 +133,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var engineChoice by mutableStateOf(prefs.getInt("engine", -1))
     fun chooseEngine(e: Int) {
         engineChoice = e; prefs.edit().putInt("engine", e).apply()
-        if (micOn) { speech.stop(); speech.start(lang, e) }
+        if (micOn) { stopListening(); startListening() }
     }
     var checkTick by mutableStateOf(0)
     fun markSamsungDone() { samsungDone = true; prefs.edit().putBoolean("samsungDone", true).apply() }
     val essentialsOk get() = permsOk && btOn && (wifiOn || btOnly) && locOn
-    private val checkList get() = listOf(permsOk, btOn, wifiOn, locOn, packsReady, speechOk != false, voiceOk, batteryOk) +
+    private val checkList get() = listOf(permsOk, btOn, wifiOn || btOnly, locOn, packsReady, speechOk != false || whisperReady, voiceOk, batteryOk) +
         (if (isSamsung) listOf(samsungDone) else emptyList())
     val readyCount get() = checkList.count { it }
     val totalChecks get() = checkList.size
@@ -155,7 +155,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onRoster = { roster.clear(); roster.addAll(it) },
         onMessage = ::onRemote,
         onSessions = { sessions.clear(); sessions.addAll(it); tryPendingJoin() },
-        onLinks = { links.clear(); links.addAll(it) },
+        onLinks = { links.clear(); links.addAll(it); if (it.isNotEmpty()) flushPending() },
+        onPeerJoined = ::sendHistory,
     )
     private val speech = Speech(app,
         onPartial = { local(it, final = false) },
@@ -390,8 +391,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Setup screen: listen once and show what was recognised. */
     fun testSpeech() {
         testText = ""
-        if (!micOn) { micOn = true; speech.start(lang, engineChoice) }
-        viewModelScope.launch { delay(12_000); if (screen != Screen.SESSION && micOn) { speech.stop(); micOn = false } }
+        if (!micOn) { micOn = true; startListening() }
+        viewModelScope.launch { delay(15_000); if (screen != Screen.SESSION && micOn) { stopListening(); micOn = false } }
     }
 
     fun sendText(text: String) { if (text.isNotBlank()) { currentId = null; local(text.trim(), final = true) } }
@@ -399,7 +400,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun rescan() { status = null; mesh.restartScan(who, lang) }
 
     fun leave() {
-        speech.stop(); voice.stop(); mesh.stop()
+        stopListening(); voice.stop(); mesh.stop(); pendingOut.clear(); capture.muted = false
         messages.clear(); talking.clear()
         micOn = false; status = null
         open(Screen.HOME)
@@ -409,8 +410,183 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleMic() {
         micOn = !micOn
-        if (micOn) speech.start(lang, engineChoice) else speech.stop()
+        if (micOn) startListening() else stopListening()
     }
+
+    // ---------- offline pipeline (Whisper + VAD + voice lock) ----------
+
+    private val mainH = android.os.Handler(android.os.Looper.getMainLooper())
+    var whisperReady by mutableStateOf(ModelStore.has(app, ModelStore.whisper + ModelStore.speaker))
+    var modelDl by mutableStateOf<Int?>(null)
+    var modelError by mutableStateOf<String?>(null)
+    var processing by mutableStateOf(0)
+    var handsFree by mutableStateOf(prefs.getBoolean("handsFree", true))
+    var autoLang by mutableStateOf(prefs.getBoolean("autoLang", false))
+    var voiceLock by mutableStateOf(prefs.getBoolean("voiceLock", false))
+    private var owner: FloatArray? = SpeakerLock.decode(prefs.getString("ownerVoice", null))
+    var ownerEnrolled by mutableStateOf(owner != null)
+    var enrollStep by mutableStateOf<Int?>(null)
+    private val enrollBuf = mutableListOf<FloatArray>()
+    var ptt by mutableStateOf(false)
+
+    val useWhisper get() = engineChoice == 3 || (engineChoice == -1 && whisperReady)
+    private val asr = OfflineAsr(app)
+    private val lock = SpeakerLock(app)
+    private val segments = kotlinx.coroutines.channels.Channel<FloatArray>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    private val capture = VoiceCapture(app,
+        onSegment = { seg -> segments.trySend(seg); mainH.post { processing++ } },
+        onLevel = { l -> mainH.post { micLevel = l } },
+        onSpeaking = { sp -> mainH.post {
+            speechDebug = if (sp) "hearing…" else "ready"
+            if (screen == Screen.SESSION) mesh.broadcast(JSONObject().put("type", "act").put("name", who).put("on", sp))
+        } },
+    )
+
+    init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) { for (seg in segments) runCatching { process(seg) }
+            .onFailure { DebugLog.d("ASR", "segment FAILED ${it.message}") }.also { mainH.post { processing = (processing - 1).coerceAtLeast(0) } } }
+    }
+
+    fun downloadModels() {
+        if (modelDl != null) return
+        modelDl = 0; modelError = null
+        viewModelScope.launch {
+            runCatching { ModelStore.download(ctx, ModelStore.whisper + ModelStore.speaker) { modelDl = it } }
+                .onSuccess { whisperReady = true }
+                .onFailure { modelError = it.message ?: it.javaClass.simpleName }
+            modelDl = null
+        }
+    }
+
+    fun changeHandsFree(on: Boolean) { handsFree = on; capture.handsFree = on; prefs.edit().putBoolean("handsFree", on).apply() }
+    fun changeAutoLang(on: Boolean) { autoLang = on; prefs.edit().putBoolean("autoLang", on).apply() }
+    fun changeVoiceLock(on: Boolean) { voiceLock = on; prefs.edit().putBoolean("voiceLock", on).apply() }
+
+    private fun startListening() {
+        if (engineChoice == 3 && !whisperReady) { micOn = false; warning = { s -> s.modelMissing }; return }
+        if (useWhisper) {
+            capture.handsFree = handsFree
+            if (!capture.start()) { micOn = false; warning = { s -> s.micError("capture") }; return }
+            engine = "offline"
+        } else speech.start(lang, engineChoice)
+    }
+
+    private fun stopListening() { capture.stop(); speech.stop() }
+
+    /** Mic button: short tap toggles listening; holding it talks (push-to-talk). */
+    private var pressJob: kotlinx.coroutines.Job? = null
+    fun pressStart() {
+        pressJob = viewModelScope.launch {
+            delay(350)
+            if (!useWhisper) return@launch
+            if (!micOn) { micOn = true; capture.handsFree = false; startListening() }
+            ptt = true; capture.startPtt()
+        }
+    }
+    fun pressEnd() {
+        pressJob?.cancel()
+        if (ptt) { ptt = false; capture.stopPtt(); capture.handsFree = handsFree } else toggleMic()
+    }
+
+    fun enrollVoice() {
+        if (!whisperReady) return
+        enrollBuf.clear(); enrollStep = 1
+        capture.handsFree = true
+        if (!micOn) { micOn = true; startListening() }
+    }
+
+    private val junk = Regex("""^[\p{Punct}\s…]*$""")
+    private val hallucinations = listOf("thank you", "thanks for watching", "titulky", "feliratok", "köszönöm a figyelmet", "děkuji za pozornost", "subtitles")
+
+    private suspend fun process(seg: FloatArray) {
+        val secs = seg.size / SAMPLE_RATE.toFloat()
+        // Voice enrolment for the owner lock
+        if (enrollStep != null) {
+            if (secs < 1.2f || !lock.load()) return
+            val e = lock.embed(seg) ?: return
+            enrollBuf += e
+            mainH.post {
+                if (enrollBuf.size >= 3) {
+                    owner = SpeakerLock.average(enrollBuf)
+                    prefs.edit().putString("ownerVoice", SpeakerLock.encode(owner!!)).apply()
+                    ownerEnrolled = true; enrollStep = null; voiceLock = true
+                    prefs.edit().putBoolean("voiceLock", true).apply()
+                    if (screen != Screen.SESSION) { capture.stop(); micOn = false }
+                    DebugLog.d("VOICE", "owner voice enrolled")
+                } else enrollStep = enrollBuf.size + 1
+            }
+            return
+        }
+        // Owner voice lock: other voices are treated as noise
+        val o = owner
+        if (voiceLock && o != null && lock.load()) {
+            if (secs < 0.8f) { DebugLog.d("VOICE", "too short for voice check, ignored"); return }
+            val e = lock.embed(seg)
+            val sim = if (e != null) SpeakerLock.cosine(e, o) else 0f
+            if (sim < 0.42f) { DebugLog.d("VOICE", "other voice ignored (similarity %.2f)".format(sim)); return }
+            DebugLog.d("VOICE", "owner voice (similarity %.2f)".format(sim))
+        }
+        val myLang = lang
+        val id = "$deviceId-${seq++}"
+        val inSession = screen == Screen.SESSION
+        if (inSession) mainH.post { upsert(Msg(id, who, myLang, "…", null, false, mine = true)) }
+        val t0 = System.currentTimeMillis()
+        if (!asr.load(if (autoLang) "" else myLang.code)) { mainH.post { messages.removeAll { it.id == id }; warning = { s -> s.error("offline model") } }; return }
+        val (raw, det) = asr.transcribe(seg)
+        val text = raw.trim()
+        DebugLog.d("ASR", "whisper %.1fs audio -> %d ms lang=%s: \"%s\"".format(secs, System.currentTimeMillis() - t0, det, text.take(80)))
+        val bad = text.isEmpty() || junk.matches(text) || hallucinations.any { text.lowercase().trim('.', '!', ' ') == it }
+        val spoken = if (autoLang) Lang.entries.firstOrNull { it.code == det } ?: myLang else myLang
+        mainH.post {
+            if (!inSession) {
+                if (!bad) {
+                    testText = text
+                    prefs.edit().putBoolean("speechOk_${myLang.code}", true).apply(); speechOk = true
+                    if (screen != Screen.SESSION) { capture.stop(); micOn = false }
+                }
+                return@post
+            }
+            if (bad) { messages.removeAll { it.id == id }; return@post }
+            sendFinal(id, text, spoken)
+        }
+    }
+
+    /** Own finished utterance: show, send (or queue until connected). */
+    private val pendingOut = mutableListOf<JSONObject>()
+    private fun sendFinal(id: String, text: String, l: Lang) {
+        val j = JSONObject().put("type", "msg").put("id", id).put("name", who)
+            .put("lang", l.code).put("text", text).put("final", true)
+        val n = mesh.peerCount
+        if (n == 0) pendingOut += j else mesh.broadcast(j)
+        upsert(Msg(id, who, l, text, null, true, mine = true, sentTo = n))
+    }
+
+    private fun flushPending() {
+        if (pendingOut.isEmpty()) return
+        DebugLog.d("NET", "resending ${pendingOut.size} queued messages")
+        pendingOut.forEach { mesh.broadcast(it) }
+        val ids = pendingOut.map { it.optString("id") }.toSet()
+        pendingOut.clear()
+        ids.forEach { id -> update(id) { it.copy(sentTo = mesh.peerCount) } }
+    }
+
+    /** Host: give a (re)joining phone the conversation so far. */
+    private fun sendHistory(endpointId: String) {
+        val arr = org.json.JSONArray()
+        messages.filter { it.final && it.original != "…" }.takeLast(60).forEach { m ->
+            arr.put(JSONObject().put("type", "msg").put("id", m.id).put("name", m.from)
+                .put("lang", m.lang.code).put("text", m.original).put("final", true))
+        }
+        if (arr.length() > 0) mesh.sendOne(endpointId, JSONObject().put("type", "hist").put("list", arr))
+    }
+
+    fun replay(m: Msg) {
+        if (!m.final) return
+        val t = if (m.mine || m.lang == lang) m.original else m.translated ?: return
+        speak(t)
+    }
+
+    fun replayAll() = messages.filter { !it.mine && it.final }.forEach { replay(it) }
 
     fun toggleVoice() {
         voiceOn = !voiceOn
@@ -428,7 +604,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val id = currentId ?: "$deviceId-${seq++}".also { currentId = it }
-        upsert(Msg(id, who, lang, text, null, final, mine = true, sentTo = if (final) mesh.peerCount else -1))
+        if (final) { currentId = null; sendFinal(id, text, lang); return }
+        upsert(Msg(id, who, lang, text, null, false, mine = true))
         val now = System.currentTimeMillis()
         if (final || now - lastPartialSent > 300) {
             lastPartialSent = now
@@ -444,9 +621,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (j.optBoolean("on")) { if (n !in talking) talking.add(n) } else talking.remove(n)
             return
         }
+        if (j.optString("type") == "hist") {
+            val a = j.optJSONArray("list") ?: return
+            DebugLog.d("NET", "history: ${a.length()} messages")
+            for (i in 0 until a.length()) onRemote(a.getJSONObject(i).put("hist", true))
+            return
+        }
         if (j.optString("type") != "msg") return
         if (j.optBoolean("final")) talking.remove(j.optString("name"))
         val id = j.optString("id")
+        val have = messages.firstOrNull { it.id == id }
+        if (have != null && have.final && (have.translated != null || have.mine)) return // duplicate
         val from = Lang.of(j.optString("lang"))
         val text = j.optString("text")
         val final = j.optBoolean("final")
@@ -457,15 +642,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val out = runCatching { translator.translate(text, from, lang) }
                 .getOrElse { e -> warning = { s -> s.translationFailed(e.message ?: "") }; text }
             update(id) { it.copy(translated = out) }
-            if (voiceOn) speak(out)
+            if (voiceOn && !j.optBoolean("hist")) speak(out)
         }
     }
 
     private fun speak(text: String) {
-        DebugLog.d("TTS", "speak ${lang.tag} voiceAvailable=${voice.supports(lang)}")
-        speech.pause() // avoid the mic hearing the phone's own voice
-        val ok = voice.speak(text, lang) { if (micOn) speech.resume() }
-        if (!ok) { warning = { s -> s.noVoice(lang.label) }; if (micOn) speech.resume() }
+        DebugLog.d("TTS", "speak ${lang.tag} voiceAvailable=${voice.supports(lang)}: \"${text.take(60)}\"")
+        speech.pause(); capture.muted = true // the mic must not hear the phone's own voice
+        val ok = voice.speak(text, lang) { capture.muted = false; if (micOn) speech.resume() }
+        if (!ok) { warning = { s -> s.noVoice(lang.label) }; capture.muted = false; if (micOn) speech.resume() }
     }
 
     private fun upsert(m: Msg) {
@@ -481,6 +666,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         messages.clear()
-        mesh.stop(); speech.destroy(); voice.shutdown(); translator.close()
+        mesh.stop(); speech.destroy(); capture.stop(); voice.shutdown(); translator.close(); segments.close()
     }
 }

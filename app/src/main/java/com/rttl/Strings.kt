@@ -111,6 +111,19 @@ interface Str {
     val noSessions: String
     fun engineNoLang(engine: String, lang: String): String
     fun needsInternet(lang: String): String
+    val offlineTitle: String
+    val offlineHint: String
+    val modelMissing: String
+    val handsFreeLabel: String
+    val pttHint: String
+    val voiceLockLabel: String
+    val voiceLockHint: String
+    val enrollBtn: String
+    fun enrollStepTxt(n: Int): String
+    val enrolledTxt: String
+    val autoLangLabel: String
+    val replayAll: String
+    fun processingTxt(n: Int): String
 }
 
 fun strings(lang: Lang): Str = when (lang) {
@@ -120,6 +133,19 @@ fun strings(lang: Lang): Str = when (lang) {
 }
 
 object En : Str {
+    override val offlineTitle = "Offline speech recognition (Whisper, ~190 MB)"
+    override val offlineHint = "Works without internet in English, Hungarian and Czech. Download once on Wi-Fi."
+    override val modelMissing = "Offline speech model not downloaded (Setup)"
+    override val handsFreeLabel = "Hands-free"
+    override val pttHint = "Tap: on/off · Hold: talk"
+    override val voiceLockLabel = "Voice lock: only my voice"
+    override val voiceLockHint = "Other voices are ignored as noise"
+    override val enrollBtn = "Record my voice"
+    override fun enrollStepTxt(n: Int) = "Say a full sentence ($n/3)…"
+    override val enrolledTxt = "Your voice is saved"
+    override val autoLangLabel = "Detect spoken language automatically"
+    override val replayAll = "Replay all"
+    override fun processingTxt(n: Int) = "Recognising $n…"
     override fun needsInternet(lang: String) = "No internet: $lang speech recognition on this phone works online only"
     override fun engineNoLang(engine: String, lang: String) = "The $engine engine can't recognise $lang. Choose Auto or Google in Setup, or tap Install there."
     override val avatar = "Avatar"
@@ -135,7 +161,7 @@ object En : Str {
     override val noSessions = "No sessions found nearby yet"
     override val testTranslation = "Test translation"
     override val engineLabel = "Speech engine (if your language isn't recognised, try another)"
-    override fun engineName(e: Int) = when (e) { 0 -> "Phone"; 1 -> "Google"; 2 -> "System"; else -> "Auto" }
+    override fun engineName(e: Int) = when (e) { 0 -> "Phone"; 1 -> "Google"; 2 -> "System"; 3 -> "Offline"; else -> "Auto" }
     override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (slow)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "connecting…" }
     override val testSpeech = "Test"
     override val testHint = "Tap Test and say a sentence"
@@ -237,6 +263,19 @@ object En : Str {
 }
 
 object Hu : Str {
+    override val offlineTitle = "Offline beszédfelismerés (Whisper, ~190 MB)"
+    override val offlineHint = "Internet nélkül működik angolul, magyarul és csehül. Egyszer kell letölteni Wi-Fin."
+    override val modelMissing = "Az offline beszédmodell nincs letöltve (Beállítás)"
+    override val handsFreeLabel = "Kihangosított"
+    override val pttHint = "Koppintás: be/ki · Nyomva tartás: beszéd"
+    override val voiceLockLabel = "Hangzár: csak az én hangom"
+    override val voiceLockHint = "Más hangokat zajként figyelmen kívül hagy"
+    override val enrollBtn = "Hangom rögzítése"
+    override fun enrollStepTxt(n: Int) = "Mondj egy teljes mondatot ($n/3)…"
+    override val enrolledTxt = "A hangod el van mentve"
+    override val autoLangLabel = "Beszélt nyelv automatikus felismerése"
+    override val replayAll = "Összes lejátszása"
+    override fun processingTxt(n: Int) = "Felismerés: $n…"
     override fun needsInternet(lang: String) = "Nincs internet: ezen a telefonon a(z) $lang beszédfelismerés csak online működik"
     override fun engineNoLang(engine: String, lang: String) = "A(z) $engine felismerő nem ismeri a(z) $lang nyelvet. Válaszd az Auto vagy Google opciót a Beállításban, vagy koppints a Telepítésre."
     override val avatar = "Avatar"
@@ -252,7 +291,7 @@ object Hu : Str {
     override val noSessions = "Még nincs munkamenet a közelben"
     override val testTranslation = "Fordítás tesztelése"
     override val engineLabel = "Beszédfelismerő (ha nem ismeri fel a nyelved, próbálj másikat)"
-    override fun engineName(e: Int) = when (e) { 0 -> "Telefon"; 1 -> "Google"; 2 -> "Rendszer"; else -> "Auto" }
+    override fun engineName(e: Int) = when (e) { 0 -> "Telefon"; 1 -> "Google"; 2 -> "Rendszer"; 3 -> "Offline"; else -> "Auto" }
     override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (lassú)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "kapcsolódás…" }
     override val testSpeech = "Teszt"
     override val testHint = "Koppints a Tesztre és mondj egy mondatot"
@@ -354,6 +393,19 @@ object Hu : Str {
 }
 
 object Cs : Str {
+    override val offlineTitle = "Offline rozpoznávání řeči (Whisper, ~190 MB)"
+    override val offlineHint = "Funguje bez internetu v angličtině, maďarštině a češtině. Stáhněte jednou přes Wi-Fi."
+    override val modelMissing = "Offline model řeči není stažen (Nastavení)"
+    override val handsFreeLabel = "Hands-free"
+    override val pttHint = "Klepnutí: zap/vyp · Podržení: mluvit"
+    override val voiceLockLabel = "Zámek hlasu: jen můj hlas"
+    override val voiceLockHint = "Jiné hlasy se ignorují jako šum"
+    override val enrollBtn = "Nahrát můj hlas"
+    override fun enrollStepTxt(n: Int) = "Řekněte celou větu ($n/3)…"
+    override val enrolledTxt = "Váš hlas je uložen"
+    override val autoLangLabel = "Automaticky rozpoznat mluvený jazyk"
+    override val replayAll = "Přehrát vše"
+    override fun processingTxt(n: Int) = "Rozpoznávám $n…"
     override fun needsInternet(lang: String) = "Bez internetu: rozpoznávání $lang na tomto telefonu funguje jen online"
     override fun engineNoLang(engine: String, lang: String) = "Rozpoznávání $engine neumí $lang. V Nastavení zvolte Auto nebo Google, nebo klepněte na Instalovat."
     override val avatar = "Avatar"
@@ -369,7 +421,7 @@ object Cs : Str {
     override val noSessions = "Zatím žádné relace v okolí"
     override val testTranslation = "Test překladu"
     override val engineLabel = "Rozpoznávání řeči (pokud nerozpozná váš jazyk, zkuste jiné)"
-    override fun engineName(e: Int) = when (e) { 0 -> "Telefon"; 1 -> "Google"; 2 -> "Systém"; else -> "Auto" }
+    override fun engineName(e: Int) = when (e) { 0 -> "Telefon"; 1 -> "Google"; 2 -> "Systém"; 3 -> "Offline"; else -> "Auto" }
     override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (pomalé)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "připojování…" }
     override val testSpeech = "Test"
     override val testHint = "Klepněte na Test a řekněte větu"

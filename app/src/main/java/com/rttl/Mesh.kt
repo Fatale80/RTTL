@@ -34,6 +34,8 @@ class Mesh(
     private val onSessions: (List<Session>) -> Unit,
     /** Per peer: name to link quality (1 = Bluetooth LE, 2 = Bluetooth, 3 = Wi-Fi). */
     private val onLinks: (List<Pair<String, Int>>) -> Unit = {},
+    /** Host: a peer said hello (send it the history). */
+    private val onPeerJoined: (String) -> Unit = {},
 ) {
     private val links = linkedMapOf<String, Int>()
     private var rosterLinks = listOf<Pair<String, Int>>() // other peers' links, sent by the host
@@ -137,6 +139,8 @@ class Mesh(
 
     private fun joined(): Txt { val n = connected.size; return { it.hostingJoined(n) } }
 
+    fun sendOne(id: String, j: JSONObject) = sendTo(listOf(id), j)
+
     private fun sendTo(ids: List<String>, j: JSONObject) {
         if (ids.isEmpty()) return
         client.sendPayload(ids, Payload.fromBytes(j.toString().toByteArray(Charsets.UTF_8)))
@@ -227,6 +231,7 @@ class Mesh(
                 "hello" -> if (host) {
                     peerInfo[endpointId] = "${j.optString("name")} · ${j.optString("lang").uppercase()}"
                     broadcastRoster()
+                    onPeerJoined(endpointId)
                 }
                 "roster" -> {
                     val a = j.optJSONArray("list") ?: JSONArray()

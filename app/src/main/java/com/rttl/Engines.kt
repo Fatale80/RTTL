@@ -65,10 +65,11 @@ class Voice(context: Context, private val onReady: () -> Unit = {}) {
 
     init {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) { main.post { finished() } }
+            override fun onStart(utteranceId: String?) { DebugLog.d("TTS", "playing") }
+            override fun onDone(utteranceId: String?) { DebugLog.d("TTS", "done"); main.post { finished() } }
             @Deprecated("Required override")
-            override fun onError(utteranceId: String?) { main.post { finished() } }
+            override fun onError(utteranceId: String?) { DebugLog.d("TTS", "ERROR"); main.post { finished() } }
+            override fun onError(utteranceId: String?, errorCode: Int) { DebugLog.d("TTS", "ERROR $errorCode"); main.post { finished() } }
         })
     }
 

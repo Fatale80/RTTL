@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Dialpad
@@ -59,6 +60,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -356,12 +359,33 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
             }, s.installedManual, { vm.markSpeechOk() }, busy = vm.speechDl != null,
                 detail = vm.speechDl?.let { s.speechDownloading(it) } ?: vm.speechNote?.invoke(s)
                     ?: if (vm.speechOk == null) s.cantCheck else null)
+            CheckRow(s.offlineTitle, vm.whisperReady, s.download, { vm.downloadModels() },
+                busy = vm.modelDl != null,
+                detail = vm.modelDl?.let { s.speechDownloading(it) } ?: vm.modelError?.let { s.error(it) } ?: s.offlineHint)
+            if (vm.whisperReady) Surface(shape = RoundedCornerShape(16.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(s.voiceLockLabel, fontWeight = FontWeight.SemiBold)
+                            Text(if (vm.ownerEnrolled) s.enrolledTxt else s.voiceLockHint, color = Muted, fontSize = 12.sp)
+                        }
+                        Switch(checked = vm.voiceLock && vm.ownerEnrolled, enabled = vm.ownerEnrolled,
+                            onCheckedChange = { vm.changeVoiceLock(it) })
+                    }
+                    vm.enrollStep?.let { Text(s.enrollStepTxt(it), color = Accent, fontWeight = FontWeight.SemiBold) }
+                    FilledTonalButton(onClick = { vm.enrollVoice() }, enabled = vm.enrollStep == null) { Text(s.enrollBtn) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(s.autoLangLabel, Modifier.weight(1f), fontSize = 14.sp)
+                        Switch(checked = vm.autoLang, onCheckedChange = { vm.changeAutoLang(it) })
+                    }
+                }
+            }
             Surface(shape = RoundedCornerShape(16.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp)) {
                     Text(s.engineLabel, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     @OptIn(ExperimentalLayoutApi::class)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                        listOf(-1, 0, 1, 2).forEach { e ->
+                        listOf(-1, 3, 1, 0, 2).forEach { e ->
                             FilterChip(selected = vm.engineChoice == e, onClick = { vm.chooseEngine(e) },
                                 label = { Text(s.engineName(e)) })
                         }
@@ -520,6 +544,7 @@ fun SessionScreen(vm: AppViewModel) {
                     vm.links.joinToString("   ") { (n, q) -> "$n: ${s.link(q)}" },
                     color = if (vm.links.any { it.second in 1..2 }) Warn else Good, fontSize = 12.sp, maxLines = 2)
             }
+            IconButton(onClick = { vm.replayAll() }) { Icon(Icons.Filled.Replay, s.replayAll, tint = Muted) }
             if (vm.isHost) IconButton(onClick = { showQr = true }) { Icon(Icons.Filled.QrCode, s.showQr, tint = Accent) }
             val group = vm.roster.size > 2
             if (!group) IconButton(onClick = { vm.chatView = !vm.chatView }) {
@@ -539,9 +564,16 @@ fun SessionScreen(vm: AppViewModel) {
             LazyColumn(
                 state = list, modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) { items(vm.messages, key = { it.id }) { Bubble(it, vm.lang) } }
+            ) { items(vm.messages, key = { it.id }) { m -> Box(Modifier.clickable { vm.replay(m) }) { Bubble(m, vm.lang) } } }
         }
 
+        if (vm.processing > 0) {
+            Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Accent)
+                Spacer(Modifier.width(8.dp))
+                Text(s.processingTxt(vm.processing), color = Accent, fontSize = 14.sp)
+            }
+        }
         if (vm.talking.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(16.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Good)
@@ -587,15 +619,30 @@ fun SessionScreen(vm: AppViewModel) {
                 Modifier.size(84.dp).clip(CircleShape).background(micColor),
                 contentAlignment = Alignment.Center,
             ) {
-                IconButton(onClick = { vm.toggleMic() }, Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxSize().pointerInput(Unit) {
+                        detectTapGestures(onPress = { vm.pressStart(); tryAwaitRelease(); vm.pressEnd() })
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(if (vm.micOn) Icons.Filled.Mic else Icons.Filled.MicOff, null,
-                        Modifier.size(38.dp), tint = Color.White)
+                        Modifier.size(38.dp), tint = if (vm.ptt) Good else Color.White)
                 }
             }
             }
             IconButton(onClick = { typing = !typing }, Modifier.size(56.dp)) {
                 Icon(Icons.Filled.Keyboard, s.typeMessage, tint = if (typing) Accent else Color(0xFF6E7687))
             }
+        }
+        if (vm.useWhisper) Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(s.handsFreeLabel, fontSize = 13.sp, color = Muted)
+            Spacer(Modifier.width(8.dp))
+            Switch(checked = vm.handsFree, onCheckedChange = { vm.changeHandsFree(it) })
+            Spacer(Modifier.width(12.dp))
+            Text(s.pttHint, fontSize = 12.sp, color = Muted)
         }
         Text(
             if (vm.micOn) s.listeningVia(vm.engine) + " · " + vm.lang.code.uppercase() + " · " + vm.speechDebug else s.micOffHint,
