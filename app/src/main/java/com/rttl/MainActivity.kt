@@ -341,7 +341,7 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
                         Text(s.btOnlyLabel, fontWeight = FontWeight.SemiBold)
                         Text(s.btOnlyHint, color = Muted, fontSize = 12.sp)
                     }
-                    Switch(checked = vm.btOnly, onCheckedChange = { vm.setBtOnly(it) })
+                    Switch(checked = vm.btOnly, onCheckedChange = { vm.changeBtOnly(it) })
                 }
             }
             if (!vm.btOnly) CheckRow(s.wifi, vm.wifiOn, s.turnOn, steps[2].third)
