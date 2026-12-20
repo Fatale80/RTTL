@@ -36,7 +36,11 @@ class Mesh(
     private val onLinks: (List<Pair<String, Int>>) -> Unit = {},
     /** Host: a peer said hello (send it the history). */
     private val onPeerJoined: (String) -> Unit = {},
+    private val onPeers: (List<Peer>) -> Unit = {},
 ) {
+    private fun emitPeers(list: List<String>, q: List<Int>) = onPeers(list.mapIndexed { i, s ->
+        Peer(s.substringBeforeLast(" · ").trim(), s.substringAfterLast(" · ", "").trim(), q.getOrElse(i) { 0 }, i == 0)
+    })
     private val links = linkedMapOf<String, Int>()
     private var rosterLinks = listOf<Pair<String, Int>>() // other peers' links, sent by the host
     private fun pushLinks() = onLinks(links.map { (id, q) -> (pendingNames[id] ?: "?") to q } + rosterLinks)
@@ -107,7 +111,7 @@ class Mesh(
         client.stopAdvertising(); client.stopDiscovery(); client.stopAllEndpoints()
         connected.clear(); pendingNames.clear(); peerInfo.clear(); found.clear(); links.clear(); rosterLinks = emptyList(); pushLinks()
         scanning = false; host = false; rejoin = false; target = null
-        onSessions(emptyList())
+        onSessions(emptyList()); onPeers(emptyList())
     }
 
     fun restartScan(name: String, lang: Lang) {
@@ -152,6 +156,7 @@ class Mesh(
         val lk = JSONArray().put(-1)
         peerInfo.keys.forEach { lk.put(links[it] ?: 0) }
         onRoster(list)
+        emitPeers(list, listOf(-1) + peerInfo.keys.map { links[it] ?: 0 })
         broadcast(JSONObject().put("type", "roster").put("list", JSONArray(list)).put("links", lk))
     }
 
@@ -237,6 +242,7 @@ class Mesh(
                     val a = j.optJSONArray("list") ?: JSONArray()
                     val l = j.optJSONArray("links")
                     onRoster(List(a.length()) { a.optString(it) })
+                    emitPeers(List(a.length()) { a.optString(it) }, List(a.length()) { l?.optInt(it, 0) ?: 0 })
                     rosterLinks = (0 until a.length()).mapNotNull { i ->
                         val q = l?.optInt(i, -1) ?: -1
                         val n = a.optString(i).substringBefore(" ·")

@@ -124,6 +124,13 @@ interface Str {
     val autoLangLabel: String
     val replayAll: String
     fun processingTxt(n: Int): String
+    val modelChoice: String
+    val modelParakeet: String
+    val modelWhisper: String
+    val rejoin: String
+    val you: String
+    val hostBadge: String
+    val participants: String
 }
 
 fun strings(lang: Lang): Str = when (lang) {
@@ -133,7 +140,14 @@ fun strings(lang: Lang): Str = when (lang) {
 }
 
 object En : Str {
-    override val offlineTitle = "Offline speech recognition (Whisper, ~190 MB)"
+    override val rejoin = "Rejoin"
+    override val you = "you"
+    override val hostBadge = "host"
+    override val participants = "People"
+    override val modelChoice = "Offline speech model"
+    override val modelParakeet = "Parakeet v3 – accurate (~670 MB, recommended)"
+    override val modelWhisper = "Whisper base – small, less accurate (~160 MB)"
+    override val offlineTitle = "Download offline speech model"
     override val offlineHint = "Works without internet in English, Hungarian and Czech. Download once on Wi-Fi."
     override val modelMissing = "Offline speech model not downloaded (Setup)"
     override val handsFreeLabel = "Hands-free"
@@ -162,7 +176,7 @@ object En : Str {
     override val testTranslation = "Test translation"
     override val engineLabel = "Speech engine (if your language isn't recognised, try another)"
     override fun engineName(e: Int) = when (e) { 0 -> "Phone"; 1 -> "Google"; 2 -> "System"; 3 -> "Offline"; else -> "Auto" }
-    override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (slow)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "connecting…" }
+    override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE"; 2 -> "Bluetooth"; 3 -> "Wi-Fi"; else -> "connecting…" }
     override val testSpeech = "Test"
     override val testHint = "Tap Test and say a sentence"
     override fun speechDownloading(p: Int) = if (p < 0) "Downloading…" else "Downloading… $p%"
@@ -263,7 +277,14 @@ object En : Str {
 }
 
 object Hu : Str {
-    override val offlineTitle = "Offline beszédfelismerés (Whisper, ~190 MB)"
+    override val rejoin = "Újracsatlakozás"
+    override val you = "te"
+    override val hostBadge = "gazda"
+    override val participants = "Résztvevők"
+    override val modelChoice = "Offline beszédmodell"
+    override val modelParakeet = "Parakeet v3 – pontos (~670 MB, ajánlott)"
+    override val modelWhisper = "Whisper base – kicsi, kevésbé pontos (~160 MB)"
+    override val offlineTitle = "Offline beszédmodell letöltése"
     override val offlineHint = "Internet nélkül működik angolul, magyarul és csehül. Egyszer kell letölteni Wi-Fin."
     override val modelMissing = "Az offline beszédmodell nincs letöltve (Beállítás)"
     override val handsFreeLabel = "Kihangosított"
@@ -292,7 +313,7 @@ object Hu : Str {
     override val testTranslation = "Fordítás tesztelése"
     override val engineLabel = "Beszédfelismerő (ha nem ismeri fel a nyelved, próbálj másikat)"
     override fun engineName(e: Int) = when (e) { 0 -> "Telefon"; 1 -> "Google"; 2 -> "Rendszer"; 3 -> "Offline"; else -> "Auto" }
-    override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (lassú)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "kapcsolódás…" }
+    override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE"; 2 -> "Bluetooth"; 3 -> "Wi-Fi"; else -> "kapcsolódás…" }
     override val testSpeech = "Teszt"
     override val testHint = "Koppints a Tesztre és mondj egy mondatot"
     override fun speechDownloading(p: Int) = if (p < 0) "Letöltés…" else "Letöltés… $p%"
@@ -393,7 +414,14 @@ object Hu : Str {
 }
 
 object Cs : Str {
-    override val offlineTitle = "Offline rozpoznávání řeči (Whisper, ~190 MB)"
+    override val rejoin = "Znovu připojit"
+    override val you = "vy"
+    override val hostBadge = "hostitel"
+    override val participants = "Účastníci"
+    override val modelChoice = "Offline model řeči"
+    override val modelParakeet = "Parakeet v3 – přesný (~670 MB, doporučeno)"
+    override val modelWhisper = "Whisper base – malý, méně přesný (~160 MB)"
+    override val offlineTitle = "Stáhnout offline model řeči"
     override val offlineHint = "Funguje bez internetu v angličtině, maďarštině a češtině. Stáhněte jednou přes Wi-Fi."
     override val modelMissing = "Offline model řeči není stažen (Nastavení)"
     override val handsFreeLabel = "Hands-free"
@@ -422,7 +450,7 @@ object Cs : Str {
     override val testTranslation = "Test překladu"
     override val engineLabel = "Rozpoznávání řeči (pokud nerozpozná váš jazyk, zkuste jiné)"
     override fun engineName(e: Int) = when (e) { 0 -> "Telefon"; 1 -> "Google"; 2 -> "Systém"; 3 -> "Offline"; else -> "Auto" }
-    override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (pomalé)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "připojování…" }
+    override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE"; 2 -> "Bluetooth"; 3 -> "Wi-Fi"; else -> "připojování…" }
     override val testSpeech = "Test"
     override val testHint = "Klepněte na Test a řekněte větu"
     override fun speechDownloading(p: Int) = if (p < 0) "Stahování…" else "Stahování… $p%"

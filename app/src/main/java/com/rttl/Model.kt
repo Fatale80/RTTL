@@ -32,3 +32,6 @@ val AVATARS = listOf("🙂", "😎", "🦊", "🐻", "🐱", "🐶", "🦁", "�
 enum class Screen { HOME, CHECKS, SHARE, SESSION, LOG }
 
 data class Session(val id: String, val host: String)
+
+/** A participant and how it is linked to the host (-1 = is the host, 1 = BLE, 2 = Bluetooth, 3 = Wi-Fi, 0 = connecting). */
+data class Peer(val name: String, val lang: String, val link: Int, val host: Boolean)

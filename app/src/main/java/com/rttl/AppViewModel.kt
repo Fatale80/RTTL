@@ -68,6 +68,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var translateTest by mutableStateOf<String?>(null)
     val talking = mutableStateListOf<String>()
     val links = mutableStateListOf<Pair<String, Int>>()
+    val peers = mutableStateListOf<Peer>()
+
+    // ---------- remembered rooms: rejoin without PIN or QR ----------
+    private fun rooms(): org.json.JSONObject = runCatching { org.json.JSONObject(prefs.getString("rooms", "{}")!!) }.getOrDefault(org.json.JSONObject())
+    fun savedPin(host: String): String? = rooms().optString(host).takeIf { it.isNotEmpty() }
+    private fun rememberRoom() {
+        if (isHost) return
+        val h = peers.firstOrNull { it.host }?.name ?: return
+        if (pin.isEmpty() || savedPin(h) == pin) return
+        prefs.edit().putString("rooms", rooms().put(h, pin).toString()).apply()
+        DebugLog.d("APP", "room remembered: $h")
+    }
+    fun rejoin(ses: Session) {
+        val p = savedPin(ses.host) ?: run { joinTarget = ses; return }
+        joinTarget = ses; join(p)
+    }
+    fun forgetRoom(host: String) { prefs.edit().putString("rooms", rooms().apply { remove(host) }.toString()).apply() }
     val s: Str get() = strings(lang)
     val messages = mutableStateListOf<Msg>()
     val roster = mutableStateListOf<String>()
@@ -157,6 +174,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onSessions = { sessions.clear(); sessions.addAll(it); tryPendingJoin() },
         onLinks = { links.clear(); links.addAll(it); if (it.isNotEmpty()) flushPending() },
         onPeerJoined = ::sendHistory,
+        onPeers = { p -> peers.clear(); peers.addAll(p); rememberRoom() },
     )
     private val speech = Speech(app,
         onPartial = { local(it, final = false) },
@@ -349,7 +367,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- connect ----------
 
     fun host() {
-        pin = Random.nextInt(100000, 1000000).toString()
+        // Same PIN every time this phone hosts, so others can rejoin without typing it.
+        pin = prefs.getString("myPin", null) ?: Random.nextInt(100000, 1000000).toString().also { prefs.edit().putString("myPin", it).apply() }
         isHost = true
         start { mesh.host(pin, who, lang) }
     }
@@ -416,7 +435,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- offline pipeline (Whisper + VAD + voice lock) ----------
 
     private val mainH = android.os.Handler(android.os.Looper.getMainLooper())
-    var whisperReady by mutableStateOf(ModelStore.has(app, ModelStore.whisper + ModelStore.speaker))
+    var asrKind by mutableStateOf(prefs.getString("asrModel", "parakeet") ?: "parakeet")
+    private fun modelItems(k: String = asrKind) = ModelStore.asrItems(k) + ModelStore.speaker
+    var whisperReady by mutableStateOf(ModelStore.has(app, ModelStore.asrItems(prefs.getString("asrModel", "parakeet") ?: "parakeet") + ModelStore.speaker))
+    fun chooseModel(k: String) {
+        asrKind = k; prefs.edit().putString("asrModel", k).apply()
+        whisperReady = ModelStore.has(ctx, modelItems(k))
+    }
+    fun modelInstalled(k: String) = ModelStore.has(ctx, modelItems(k))
     var modelDl by mutableStateOf<Int?>(null)
     var modelError by mutableStateOf<String?>(null)
     var processing by mutableStateOf(0)
@@ -451,7 +477,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (modelDl != null) return
         modelDl = 0; modelError = null
         viewModelScope.launch {
-            runCatching { ModelStore.download(ctx, ModelStore.whisper + ModelStore.speaker) { modelDl = it } }
+            runCatching { ModelStore.download(ctx, modelItems()) { modelDl = it } }
                 .onSuccess { whisperReady = true }
                 .onFailure { modelError = it.message ?: it.javaClass.simpleName }
             modelDl = null
@@ -531,10 +557,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val inSession = screen == Screen.SESSION
         if (inSession) mainH.post { upsert(Msg(id, who, myLang, "…", null, false, mine = true)) }
         val t0 = System.currentTimeMillis()
-        if (!asr.load(if (autoLang) "" else myLang.code)) { mainH.post { messages.removeAll { it.id == id }; warning = { s -> s.error("offline model") } }; return }
+        runCatching { saveWav(java.io.File(ctx.cacheDir, "last-utterance.wav"), seg) }
+        if (!asr.load(asrKind, if (autoLang) "" else myLang.code)) { mainH.post { messages.removeAll { it.id == id }; warning = { s -> s.error("offline model") } }; return }
         val (raw, det) = asr.transcribe(seg)
         val text = raw.trim()
-        DebugLog.d("ASR", "whisper %.1fs audio -> %d ms lang=%s: \"%s\"".format(secs, System.currentTimeMillis() - t0, det, text.take(80)))
+        DebugLog.d("ASR", "$asrKind %.1fs audio -> %d ms lang=%s: \"%s\"".format(secs, System.currentTimeMillis() - t0, det, text.take(80)))
         val bad = text.isEmpty() || junk.matches(text) || hallucinations.any { text.lowercase().trim('.', '!', ' ') == it }
         val spoken = if (autoLang) Lang.entries.firstOrNull { it.code == det } ?: myLang else myLang
         mainH.post {

@@ -251,13 +251,14 @@ fun HomeScreen(vm: AppViewModel, askPerms: () -> Unit) {
         vm.sessions.forEach { ses ->
             Surface(
                 shape = RoundedCornerShape(16.dp), color = Card,
-                modifier = Modifier.fillMaxWidth().clickable { vm.joinTarget = ses },
+                modifier = Modifier.fillMaxWidth().clickable { vm.rejoin(ses) },
             ) {
+                val known = vm.savedPin(ses.host) != null
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Wifi, null, tint = Accent)
                     Spacer(Modifier.width(12.dp))
                     Text(ses.host, Modifier.weight(1f), fontSize = 18.sp)
-                    Text(s.join, color = Accent, fontWeight = FontWeight.SemiBold)
+                    Text(if (known) s.rejoin else s.join, color = if (known) Good else Accent, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -359,6 +360,18 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
             }, s.installedManual, { vm.markSpeechOk() }, busy = vm.speechDl != null,
                 detail = vm.speechDl?.let { s.speechDownloading(it) } ?: vm.speechNote?.invoke(s)
                     ?: if (vm.speechOk == null) s.cantCheck else null)
+            Surface(shape = RoundedCornerShape(16.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(s.modelChoice, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    listOf("parakeet" to s.modelParakeet, "whisper" to s.modelWhisper).forEach { (k, label) ->
+                        Row(Modifier.fillMaxWidth().clickable { vm.chooseModel(k) }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = vm.asrKind == k, onClick = { vm.chooseModel(k) })
+                            Text(label, Modifier.weight(1f), fontSize = 14.sp)
+                            if (vm.modelInstalled(k)) Icon(Icons.Filled.CheckCircle, null, tint = Good)
+                        }
+                    }
+                }
+            }
             CheckRow(s.offlineTitle, vm.whisperReady, s.download, { vm.downloadModels() },
                 busy = vm.modelDl != null,
                 detail = vm.modelDl?.let { s.speechDownloading(it) } ?: vm.modelError?.let { s.error(it) } ?: s.offlineHint)
@@ -465,6 +478,16 @@ fun LogScreen(vm: AppViewModel) {
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = { runCatching { DebugLog.share(ctx) } }) { Icon(Icons.Filled.Share, null); Spacer(Modifier.width(8.dp)); Text("Share log") }
             OutlinedButton(onClick = { DebugLog.lines.clear() }) { Text("Clear") }
+            OutlinedButton(onClick = {
+                val f = java.io.File(ctx.cacheDir, "last-utterance.wav")
+                if (f.exists()) runCatching {
+                    val dst = java.io.File(ctx.cacheDir, "share/last-utterance.wav").apply { parentFile?.mkdirs() }
+                    f.copyTo(dst, overwrite = true)
+                    val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", dst)
+                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("audio/wav")
+                        .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "WAV"))
+                }
+            }) { Text("Last audio") }
         }
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(12.dp)) {
             items(DebugLog.lines) { l ->
@@ -534,15 +557,14 @@ fun SessionScreen(vm: AppViewModel) {
         },
     )
     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Header: room name + actions, then one clear row per person
+        val hostPeer = vm.peers.firstOrNull { it.host }
+        Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 4.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (vm.isHost) s.hostPin(vm.pin) else (vm.roster.firstOrNull()?.substringBefore(" ·") ?: "RTTL"),
-                    fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Accent, letterSpacing = 2.sp)
-                Text(vm.roster.joinToString("   ").ifEmpty { vm.status?.invoke(s) ?: "" },
-                    color = Muted, fontSize = 13.sp, maxLines = 2)
-                if (vm.links.isNotEmpty()) Text(
-                    vm.links.joinToString("   ") { (n, q) -> "$n: ${s.link(q)}" },
-                    color = if (vm.links.any { it.second in 1..2 }) Warn else Good, fontSize = 12.sp, maxLines = 2)
+                Text(hostPeer?.name ?: (if (vm.isHost) vm.who else "RTTL"), fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold, color = Accent, maxLines = 1)
+                if (vm.isHost) Text(s.hostPin(vm.pin), color = Muted, fontSize = 13.sp, letterSpacing = 2.sp)
+                else if (vm.peers.isEmpty()) Text(vm.status?.invoke(s) ?: "", color = Muted, fontSize = 13.sp, maxLines = 1)
             }
             IconButton(onClick = { vm.replayAll() }) { Icon(Icons.Filled.Replay, s.replayAll, tint = Muted) }
             if (vm.isHost) IconButton(onClick = { showQr = true }) { Icon(Icons.Filled.QrCode, s.showQr, tint = Accent) }
@@ -551,6 +573,28 @@ fun SessionScreen(vm: AppViewModel) {
                 Icon(if (vm.chatView) Icons.Filled.Subtitles else Icons.Filled.Forum, null, tint = Muted)
             }
             IconButton(onClick = { vm.leave() }) { Icon(Icons.Filled.Close, s.leave) }
+        }
+        if (vm.peers.isNotEmpty()) Surface(
+            shape = RoundedCornerShape(14.dp), color = Card,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+            Column(Modifier.padding(10.dp, 6.dp)) {
+                vm.peers.forEach { p ->
+                    val me = p.name == vm.who
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(p.name + if (me) " (${s.you})" else "", Modifier.weight(1f), fontSize = 15.sp,
+                            fontWeight = if (me) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+                        Text(p.lang, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                        val (label, col) = when (p.link) {
+                            -1 -> "★ " + s.hostBadge to Accent
+                            3 -> "📶 " + s.link(3) to Good
+                            1, 2 -> "ᛒ " + s.link(p.link) to Warn
+                            else -> s.link(0) to Muted
+                        }
+                        Text(label, color = col, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
         }
         HorizontalDivider(color = Color(0xFF232733))
 

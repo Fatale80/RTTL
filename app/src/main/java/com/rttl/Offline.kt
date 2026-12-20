@@ -10,6 +10,7 @@ import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
@@ -36,6 +37,15 @@ object ModelStore {
         Item("base-decoder.int8.onnx", HF + "base-decoder.int8.onnx", 100_000_000),
         Item("base-tokens.txt", HF + "base-tokens.txt", 500_000),
     )
+    private const val PK = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main/"
+    /** NVIDIA Parakeet TDT 0.6B v3: 25 European languages incl. Czech and Hungarian, much more accurate. */
+    val parakeet = listOf(
+        Item("pk-encoder.int8.onnx", PK + "encoder.int8.onnx", 500_000_000),
+        Item("pk-decoder.int8.onnx", PK + "decoder.int8.onnx", 8_000_000),
+        Item("pk-joiner.int8.onnx", PK + "joiner.int8.onnx", 4_000_000),
+        Item("pk-tokens.txt", PK + "tokens.txt", 50_000),
+    )
+    fun asrItems(kind: String) = if (kind == "parakeet") parakeet else whisper
     val speaker = Item(
         "speaker-campplus.onnx",
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
@@ -97,13 +107,34 @@ class OfflineAsr(private val ctx: Context) {
 
     val ready get() = rec != null
 
-    /** language: "en"/"hu"/"cs", or "" for auto-detect. Call from a background thread. */
-    fun load(language: String): Boolean {
-        if (rec != null && loadedLang == language) return true
-        if (!ModelStore.has(ctx, ModelStore.whisper)) return false
+    /** kind: "parakeet" or "whisper"; language (Whisper only): "en"/"hu"/"cs" or "" = auto. Background thread. */
+    fun load(kind: String, language: String): Boolean {
+        val key = "$kind/$language"
+        if (rec != null && loadedLang == key) return true
+        if (!ModelStore.has(ctx, ModelStore.asrItems(kind))) return false
+        rec?.release(); rec = null
         val f = { name: String -> File(ModelStore.dir(ctx), name).absolutePath }
         val t0 = System.currentTimeMillis()
-        rec = runCatching {
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        rec = if (kind == "parakeet") runCatching {
+            OfflineRecognizer(
+                null,
+                OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
+                    modelConfig = OfflineModelConfig(
+                        transducer = OfflineTransducerModelConfig(
+                            encoder = f("pk-encoder.int8.onnx"),
+                            decoder = f("pk-decoder.int8.onnx"),
+                            joiner = f("pk-joiner.int8.onnx"),
+                        ),
+                        tokens = f("pk-tokens.txt"),
+                        numThreads = threads,
+                        modelType = "nemo_transducer",
+                    ),
+                ),
+            )
+        }.onFailure { DebugLog.d("ASR", "Parakeet load FAILED: ${it.message}") }.getOrNull()
+        else runCatching {
             OfflineRecognizer(
                 null,
                 OfflineRecognizerConfig(
@@ -117,14 +148,14 @@ class OfflineAsr(private val ctx: Context) {
                             tailPaddings = 1000,
                         ),
                         tokens = f("base-tokens.txt"),
-                        numThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
+                        numThreads = threads,
                         modelType = "whisper",
                     ),
                 ),
             )
         }.onFailure { DebugLog.d("ASR", "Whisper load FAILED: ${it.message}") }.getOrNull()
-        loadedLang = if (rec != null) language else null
-        DebugLog.d("ASR", "Whisper loaded lang='$language' in ${System.currentTimeMillis() - t0} ms: ${rec != null}")
+        loadedLang = if (rec != null) key else null
+        DebugLog.d("ASR", "$kind loaded lang='$language' in ${System.currentTimeMillis() - t0} ms: ${rec != null}")
         return rec != null
     }
 
@@ -260,4 +291,15 @@ class VoiceCapture(
     }
 
     fun stop() { running = false; pttActive = false; onSpeaking(false); onLevel(0f) }
+}
+
+/** Saves 16 kHz mono float audio as a WAV file (debug: hear what the phone recorded). */
+fun saveWav(file: File, samples: FloatArray) {
+    val data = java.nio.ByteBuffer.allocate(samples.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    samples.forEach { data.putShort((it.coerceIn(-1f, 1f) * 32767).toInt().toShort()) }
+    val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    h.put("RIFF".toByteArray()).putInt(36 + samples.size * 2).put("WAVE".toByteArray())
+        .put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(SAMPLE_RATE).putInt(SAMPLE_RATE * 2)
+        .putShort(2).putShort(16).put("data".toByteArray()).putInt(samples.size * 2)
+    file.outputStream().use { it.write(h.array()); it.write(data.array()) }
 }
