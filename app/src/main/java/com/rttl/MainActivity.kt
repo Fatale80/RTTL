@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,6 +37,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -70,6 +74,12 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             val vm: AppViewModel = viewModel()
+            LaunchedEffect(Unit) { vm.handleJoinLink(intent?.data) }
+            DisposableEffect(Unit) {
+                val l = androidx.core.util.Consumer<Intent> { vm.handleJoinLink(it.data) }
+                addOnNewIntentListener(l)
+                onDispose { removeOnNewIntentListener(l) }
+            }
             AppTheme { App(vm) }
         }
     }
@@ -166,7 +176,19 @@ fun HomeScreen(vm: AppViewModel, askPerms: () -> Unit) {
         }
 
         OutlinedTextField(vm.name, vm::updateName, label = { Text(s.yourName) },
+            leadingIcon = { Text(vm.avatar, fontSize = 22.sp) },
             singleLine = true, modifier = Modifier.fillMaxWidth())
+        Text(s.avatar, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AVATARS.forEach { a ->
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .background(if (a == vm.avatar) Accent.copy(alpha = 0.35f) else Card)
+                        .clickable { vm.chooseAvatar(a) },
+                    contentAlignment = Alignment.Center,
+                ) { Text(a, fontSize = 22.sp) }
+            }
+        }
 
         Text(s.iSpeak, fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -195,6 +217,20 @@ fun HomeScreen(vm: AppViewModel, askPerms: () -> Unit) {
             onClick = { if (vm.essentialsOk) vm.host() else { askPerms(); vm.open(Screen.CHECKS) } },
             modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(16.dp),
         ) { Text(s.host, fontSize = 18.sp) }
+
+        val scan = rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { r ->
+            r.contents?.let { vm.handleJoinLink(Uri.parse(it)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FilledTonalButton(
+                onClick = { scan.launch(com.journeyapps.barcodescanner.ScanOptions().setPrompt(s.scanQr).setBeepEnabled(false).setOrientationLocked(false)) },
+                enabled = vm.essentialsOk, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp),
+            ) { Icon(Icons.Filled.QrCodeScanner, null); Spacer(Modifier.width(8.dp)); Text(s.scanQr) }
+            FilledTonalButton(
+                onClick = { vm.showPinJoin = true }, enabled = vm.essentialsOk,
+                modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp),
+            ) { Icon(Icons.Filled.Dialpad, null); Spacer(Modifier.width(8.dp)); Text(s.joinPin) }
+        }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(s.nearby, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -227,6 +263,7 @@ fun HomeScreen(vm: AppViewModel, askPerms: () -> Unit) {
     }
 
     vm.joinTarget?.let { t -> PinDialog(s, t.host, onCancel = { vm.joinTarget = null }, onJoin = vm::join) }
+    if (vm.showPinJoin) PinDialog(s, s.joinPin, onCancel = { vm.showPinJoin = false }, onJoin = vm::joinByPin)
 }
 
 @Composable
@@ -298,7 +335,16 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
             }
             CheckRow(s.permissions, vm.permsOk, s.allow, askPerms, s.openSettings, onAction2 = { ctx.go(ctx.appSettings()) })
             CheckRow(s.bluetooth, vm.btOn, s.turnOn, steps[1].third)
-            CheckRow(s.wifi, vm.wifiOn, s.turnOn, steps[2].third)
+            Surface(shape = RoundedCornerShape(16.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.btOnlyLabel, fontWeight = FontWeight.SemiBold)
+                        Text(s.btOnlyHint, color = Muted, fontSize = 12.sp)
+                    }
+                    Switch(checked = vm.btOnly, onCheckedChange = { vm.setBtOnly(it) })
+                }
+            }
+            if (!vm.btOnly) CheckRow(s.wifi, vm.wifiOn, s.turnOn, steps[2].third)
             CheckRow(s.location, vm.locOn, s.turnOn, steps[3].third)
             CheckRow(s.packs, vm.packsReady, s.install, { vm.downloadPacks() },
                 busy = vm.downloading, detail = vm.packStatus(s))
@@ -307,7 +353,7 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
                 detail = vm.translateTest?.takeIf { it != "…" })
             CheckRow(s.speech(vm.lang.label), vm.speechOk, s.install, {
                 if (!vm.installSpeech()) openSpeech()
-            }, s.openSettings, openSpeech, busy = vm.speechDl != null,
+            }, s.installedManual, { vm.markSpeechOk() }, busy = vm.speechDl != null,
                 detail = vm.speechDl?.let { s.speechDownloading(it) } ?: vm.speechNote?.invoke(s)
                     ?: if (vm.speechOk == null) s.cantCheck else null)
             Surface(shape = RoundedCornerShape(16.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
@@ -449,7 +495,20 @@ fun SessionScreen(vm: AppViewModel) {
     LaunchedEffect(vm.messages.size) {
         if (vm.messages.isNotEmpty()) list.animateScrollToItem(vm.messages.lastIndex)
     }
-    Column(Modifier.fillMaxSize().systemBarsPadding()) {
+    var showQr by remember { mutableStateOf(false) }
+    if (showQr) AlertDialog(
+        onDismissRequest = { showQr = false },
+        confirmButton = { TextButton(onClick = { showQr = false }) { Text("OK") } },
+        title = { Text(s.hostPin(vm.pin)) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val bmp = remember(vm.pin) { ApkShare.qr(vm.joinQr()).asImageBitmap() }
+                Image(bmp, null, Modifier.size(240.dp).background(Color.White).padding(8.dp))
+                Text(s.qrJoinHint, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+    )
+    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(if (vm.isHost) s.hostPin(vm.pin) else (vm.roster.firstOrNull()?.substringBefore(" ·") ?: "RTTL"),
@@ -460,6 +519,7 @@ fun SessionScreen(vm: AppViewModel) {
                     vm.links.joinToString("   ") { (n, q) -> "$n: ${s.link(q)}" },
                     color = if (vm.links.any { it.second in 1..2 }) Warn else Good, fontSize = 12.sp, maxLines = 2)
             }
+            if (vm.isHost) IconButton(onClick = { showQr = true }) { Icon(Icons.Filled.QrCode, s.showQr, tint = Accent) }
             val group = vm.roster.size > 2
             if (!group) IconButton(onClick = { vm.chatView = !vm.chatView }) {
                 Icon(if (vm.chatView) Icons.Filled.Subtitles else Icons.Filled.Forum, null, tint = Muted)
@@ -598,6 +658,10 @@ fun Bubble(m: Msg, my: Lang) {
                 if (needsTranslation && m.translated != null) {
                     Text(m.original, fontSize = 13.sp, color = Color(0xFF7D8596),
                         modifier = Modifier.padding(top = 4.dp))
+                }
+                if (m.mine && m.final && m.sentTo >= 0) {
+                    Text(if (m.sentTo > 0) "✓" else "⚠", fontSize = 12.sp,
+                        color = if (m.sentTo > 0) Good else Warn, modifier = Modifier.align(Alignment.End))
                 }
             }
         }

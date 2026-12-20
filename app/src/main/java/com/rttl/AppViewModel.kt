@@ -92,6 +92,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var samsungDone by mutableStateOf(prefs.getBoolean("samsungDone", false))
     var autoSetup by mutableStateOf(false)
     var chatView by mutableStateOf(true) // chat bubbles by default; captions optional
+    var avatar by mutableStateOf(prefs.getString("avatar", null) ?: AVATARS.first())
+    val who: String get() = "$avatar $name"
+    fun chooseAvatar(a: String) { avatar = a; prefs.edit().putString("avatar", a).apply() }
+    var btOnly by mutableStateOf(prefs.getBoolean("btOnly", false))
+    fun setBtOnly(on: Boolean) { btOnly = on; mesh.btOnly = on; prefs.edit().putBoolean("btOnly", on).apply(); refreshChecks() }
+    fun markSpeechOk() { prefs.edit().putBoolean("speechOk_${lang.code}", true).apply(); speechOk = true; speechNote = null }
+    var showPinJoin by mutableStateOf(false)
+    private var pendingJoin: Pair<String, String>? = null
+
+    /** rttl://join?h=<host>&p=<pin> from a QR code or link. */
+    fun handleJoinLink(uri: android.net.Uri?) {
+        if (uri == null || uri.scheme != "rttl") return
+        val h = uri.getQueryParameter("h") ?: return
+        val p = uri.getQueryParameter("p") ?: return
+        DebugLog.d("APP", "join link host=$h")
+        if (screen == Screen.SESSION) leave()
+        pendingJoin = h to p
+        open(Screen.HOME)
+        tryPendingJoin()
+        viewModelScope.launch { delay(25_000); if (pendingJoin != null) { pendingJoin = null; status = { s -> s.notFound } } }
+    }
+
+    private fun tryPendingJoin() {
+        val (h, p) = pendingJoin ?: return
+        val ses = sessions.firstOrNull { it.host == h } ?: return
+        pendingJoin = null
+        joinTarget = ses; join(p)
+    }
+
+    fun joinByPin(code: String) {
+        showPinJoin = false
+        val list = sessions.toList()
+        if (list.isEmpty()) { status = { s -> s.noSessions }; return }
+        pin = code.trim(); isHost = false
+        start { mesh.joinAny(list, pin, who, lang) }
+    }
+
+    fun joinQr(): String = "rttl://join?h=" + android.net.Uri.encode(who) + "&p=" + pin
     var engineChoice by mutableStateOf(prefs.getInt("engine", -1))
     fun chooseEngine(e: Int) {
         engineChoice = e; prefs.edit().putInt("engine", e).apply()
@@ -99,7 +137,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     var checkTick by mutableStateOf(0)
     fun markSamsungDone() { samsungDone = true; prefs.edit().putBoolean("samsungDone", true).apply() }
-    val essentialsOk get() = permsOk && btOn && wifiOn && locOn
+    val essentialsOk get() = permsOk && btOn && (wifiOn || btOnly) && locOn
     private val checkList get() = listOf(permsOk, btOn, wifiOn, locOn, packsReady, speechOk != false, voiceOk, batteryOk) +
         (if (isSamsung) listOf(samsungDone) else emptyList())
     val readyCount get() = checkList.count { it }
@@ -116,7 +154,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onStatusRaw = { status = it },
         onRoster = { roster.clear(); roster.addAll(it) },
         onMessage = ::onRemote,
-        onSessions = { sessions.clear(); sessions.addAll(it) },
+        onSessions = { sessions.clear(); sessions.addAll(it); tryPendingJoin() },
         onLinks = { links.clear(); links.addAll(it) },
     )
     private val speech = Speech(app,
@@ -125,12 +163,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onListening = { listening = it },
         onProblem = { warning = it },
         onLevel = { micLevel = it },
-        onSpeaking = { sp -> mesh.broadcast(JSONObject().put("type", "act").put("name", name).put("on", sp)) },
+        onSpeaking = { sp -> mesh.broadcast(JSONObject().put("type", "act").put("name", who).put("on", sp)) },
         onEngine = { engine = it },
         onDebug = { speechDebug = it },
     )
 
     init {
+        mesh.btOnly = btOnly
         DebugLog.d("APP", "RTTL ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), lang=${lang.code}")
         runCatching {
             val svcs = ctx.packageManager.queryIntentServices(android.content.Intent(android.speech.RecognitionService.SERVICE_INTERFACE), 0)
@@ -144,7 +183,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val cutoff = System.currentTimeMillis() - 24 * 3600_000L
                 messages.removeAll { it.time < cutoff }
                 // Restart discovery if nothing found yet (some phones miss the first scan).
-                if (screen == Screen.HOME && essentialsOk && sessions.isEmpty()) mesh.restartScan(name, lang)
+                if (screen == Screen.HOME && essentialsOk && sessions.isEmpty()) mesh.restartScan(who, lang)
             }
         }
         // First launch: open Setup and run it automatically.
@@ -201,7 +240,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }.getOrDefault(false)
         checkSpeech()
         checkTick++
-        if (screen == Screen.HOME && essentialsOk) mesh.scan(name, lang)
+        if (screen == Screen.HOME && essentialsOk) mesh.scan(who, lang)
     }
 
     private fun checkSpeech() {
@@ -214,7 +253,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { r.checkRecognitionSupport(speechIntent(l), ctx.mainExecutor, object : RecognitionSupportCallback {
             override fun onSupportResult(support: RecognitionSupport) {
                 val has = { list: List<String> -> list.any { it.startsWith(l.code, ignoreCase = true) } }
-                DebugLog.d("ASR", "on-device support ${l.tag}: installed=${support.installedOnDeviceLanguages} pending=${support.pendingOnDeviceLanguages} supported=${support.supportedOnDeviceLanguages.size} online=${support.onlineLanguages.size}")
+                DebugLog.d("ASR", "on-device support ${l.tag}: installed=${support.installedOnDeviceLanguages} pending=${support.pendingOnDeviceLanguages} supported=${support.supportedOnDeviceLanguages} online=${support.onlineLanguages.size}")
                 when {
                     has(support.installedOnDeviceLanguages) || prefs.getBoolean("speechOk_${l.code}", false) -> { speechOk = true; speechNote = null }
                     has(support.pendingOnDeviceLanguages) -> { speechOk = false; speechNote = { s -> s.speechScheduled } }
@@ -311,7 +350,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun host() {
         pin = Random.nextInt(100000, 1000000).toString()
         isHost = true
-        start { mesh.host(pin, name, lang) }
+        start { mesh.host(pin, who, lang) }
     }
 
     fun join(code: String) {
@@ -319,7 +358,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         joinTarget = null
         pin = code.trim()
         isHost = false
-        start { mesh.join(t, pin, name, lang) }
+        start { mesh.join(t, pin, who, lang) }
     }
 
     private fun start(connect: () -> Unit) {
@@ -355,7 +394,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun sendText(text: String) { if (text.isNotBlank()) { currentId = null; local(text.trim(), final = true) } }
 
-    fun rescan() { status = null; mesh.restartScan(name, lang) }
+    fun rescan() { status = null; mesh.restartScan(who, lang) }
 
     fun leave() {
         speech.stop(); voice.stop(); mesh.stop()
@@ -387,11 +426,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val id = currentId ?: "$deviceId-${seq++}".also { currentId = it }
-        upsert(Msg(id, name, lang, text, null, final, mine = true))
+        upsert(Msg(id, who, lang, text, null, final, mine = true, sentTo = if (final) mesh.peerCount else -1))
         val now = System.currentTimeMillis()
         if (final || now - lastPartialSent > 300) {
             lastPartialSent = now
-            mesh.broadcast(JSONObject().put("type", "msg").put("id", id).put("name", name)
+            mesh.broadcast(JSONObject().put("type", "msg").put("id", id).put("name", who)
                 .put("lang", lang.code).put("text", text).put("final", final))
         }
         if (final) currentId = null

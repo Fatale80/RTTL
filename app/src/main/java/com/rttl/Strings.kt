@@ -98,6 +98,18 @@ interface Str {
     val engineLabel: String
     fun engineName(e: Int): String
     val testTranslation: String
+    val avatar: String
+    val scanQr: String
+    val joinPin: String
+    val showQr: String
+    val qrJoinHint: String
+    val btOnlyLabel: String
+    val btOnlyHint: String
+    val installedManual: String
+    val notSent: String
+    val notFound: String
+    val noSessions: String
+    fun engineNoLang(engine: String, lang: String): String
 }
 
 fun strings(lang: Lang): Str = when (lang) {
@@ -107,6 +119,18 @@ fun strings(lang: Lang): Str = when (lang) {
 }
 
 object En : Str {
+    override fun engineNoLang(engine: String, lang: String) = "The $engine engine can't recognise $lang. Choose Auto or Google in Setup, or tap Install there."
+    override val avatar = "Avatar"
+    override val scanQr = "Scan QR"
+    override val joinPin = "Join with PIN"
+    override val showQr = "Join QR"
+    override val qrJoinHint = "Scan with RTTL (Scan QR) or the phone camera to join"
+    override val btOnlyLabel = "Bluetooth only"
+    override val btOnlyHint = "Never switches Wi-Fi for speed. Slower, but your Wi-Fi stays connected."
+    override val installedManual = "It's installed"
+    override val notSent = "not sent – nobody connected"
+    override val notFound = "Session not found nearby"
+    override val noSessions = "No sessions found nearby yet"
     override val testTranslation = "Test translation"
     override val engineLabel = "Speech engine (if your language isn't recognised, try another)"
     override fun engineName(e: Int) = when (e) { 0 -> "Phone"; 1 -> "Google"; 2 -> "System"; else -> "Auto" }
@@ -211,6 +235,18 @@ object En : Str {
 }
 
 object Hu : Str {
+    override fun engineNoLang(engine: String, lang: String) = "A(z) $engine felismerő nem ismeri a(z) $lang nyelvet. Válaszd az Auto vagy Google opciót a Beállításban, vagy koppints a Telepítésre."
+    override val avatar = "Avatar"
+    override val scanQr = "QR beolvasása"
+    override val joinPin = "Csatlakozás PIN-nel"
+    override val showQr = "Csatlakozási QR"
+    override val qrJoinHint = "Olvasd be RTTL-lel (QR beolvasása) vagy a telefon kamerájával"
+    override val btOnlyLabel = "Csak Bluetooth"
+    override val btOnlyHint = "Sosem vált Wi-Fire a sebességért. Lassabb, de a Wi-Fi kapcsolat megmarad."
+    override val installedManual = "Telepítve van"
+    override val notSent = "nem ment el – senki sem csatlakozik"
+    override val notFound = "A munkamenet nem található a közelben"
+    override val noSessions = "Még nincs munkamenet a közelben"
     override val testTranslation = "Fordítás tesztelése"
     override val engineLabel = "Beszédfelismerő (ha nem ismeri fel a nyelved, próbálj másikat)"
     override fun engineName(e: Int) = when (e) { 0 -> "Telefon"; 1 -> "Google"; 2 -> "Rendszer"; else -> "Auto" }
@@ -315,6 +351,18 @@ object Hu : Str {
 }
 
 object Cs : Str {
+    override fun engineNoLang(engine: String, lang: String) = "Rozpoznávání $engine neumí $lang. V Nastavení zvolte Auto nebo Google, nebo klepněte na Instalovat."
+    override val avatar = "Avatar"
+    override val scanQr = "Skenovat QR"
+    override val joinPin = "Připojit PINem"
+    override val showQr = "QR pro připojení"
+    override val qrJoinHint = "Naskenujte v RTTL (Skenovat QR) nebo fotoaparátem telefonu"
+    override val btOnlyLabel = "Jen Bluetooth"
+    override val btOnlyHint = "Nikdy nepřepíná Wi-Fi kvůli rychlosti. Pomalejší, ale Wi-Fi zůstane připojená."
+    override val installedManual = "Je nainstalováno"
+    override val notSent = "neodesláno – nikdo není připojen"
+    override val notFound = "Relace v okolí nenalezena"
+    override val noSessions = "Zatím žádné relace v okolí"
     override val testTranslation = "Test překladu"
     override val engineLabel = "Rozpoznávání řeči (pokud nerozpozná váš jazyk, zkuste jiné)"
     override fun engineName(e: Int) = when (e) { 0 -> "Telefon"; 1 -> "Google"; 2 -> "Systém"; else -> "Auto" }

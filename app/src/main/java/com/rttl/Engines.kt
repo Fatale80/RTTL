@@ -130,11 +130,12 @@ class Speech(
 
     /** forced: -1 = auto (fallback chain), 0 = phone on-device, 1 = Google, 2 = system default. */
     private var forced = -1
+    private var googleOffline = true // Google engine: try installed offline pack first, then online
 
     fun start(l: Lang, engine: Int = -1) {
         DebugLog.d("ASR", "start lang=${l.tag} engineChoice=$engine onDeviceAvail=${Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)} google=${googleService?.packageName} systemAvail=${SpeechRecognizer.isRecognitionAvailable(context)}")
         forced = engine
-        lang = l; active = true; paused = false; mode = if (engine >= 0) engine else 0; failures = 0; silentFails = 0
+        lang = l; active = true; paused = false; mode = if (engine >= 0) engine else 0; failures = 0; silentFails = 0; googleOffline = true
         recreate(); listen()
     }
 
@@ -174,14 +175,22 @@ class Speech(
         val r = rec
         if (r == null) { onProblem { it.noRecognizer }; onEngine("—"); return }
         onEngine(when (mode) { 0 -> "on-device"; 1 -> "Google"; else -> "system" })
-        DebugLog.d("ASR", "engine mode=$mode (${when (mode) { 0 -> "on-device"; 1 -> googleService?.flattenToShortString(); else -> "system default" }}) preferOffline=${mode == 0}")
+        DebugLog.d("ASR", "engine mode=$mode (${when (mode) { 0 -> "on-device"; 1 -> googleService?.flattenToShortString(); else -> "system default" }}) preferOffline=${mode == 0 || (mode == 1 && googleOffline)}")
         r.setRecognitionListener(listener)
     }
 
     private fun nextEngine() {
         DebugLog.d("ASR", "switching engine from mode=$mode (forced=$forced)")
         failures = 0
-        if (forced >= 0) { onProblem { s -> s.installSpeech(lang.label) }; recreate(); again(3000); return }
+        if (mode == 1 && googleOffline) {
+            googleOffline = false
+            DebugLog.d("ASR", "Google offline failed, trying Google online")
+            recreate(); again(300); return
+        }
+        if (forced >= 0) {
+            onProblem { s -> s.engineNoLang(s.engineName(forced), lang.label) }
+            recreate(); again(10_000); return
+        }
         if (mode < 2) { mode++; recreate(); again(300) }
         else { onProblem { s -> s.installSpeech(lang.label) }; mode = 0; recreate(); again(4000) }
     }
@@ -189,7 +198,7 @@ class Speech(
     private fun listen() {
         if (!active || paused) return
         val r = rec ?: return
-        runCatching { heard = false; r.startListening(speechIntent(lang, preferOffline = mode == 0)) }
+        runCatching { heard = false; r.startListening(speechIntent(lang, preferOffline = mode == 0 || (mode == 1 && googleOffline))) }
             .onFailure { e -> onProblem { it.micError(e.message ?: "") }; again(1000) }
     }
 

@@ -6,6 +6,8 @@ import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
 import com.google.android.gms.nearby.connection.BandwidthInfo
 import com.google.android.gms.nearby.connection.ConnectionInfo
+import com.google.android.gms.nearby.connection.ConnectionOptions
+import com.google.android.gms.nearby.connection.ConnectionType
 import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
 import com.google.android.gms.nearby.connection.ConnectionResolution
 import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
@@ -74,12 +76,28 @@ class Mesh(
             }
     }
 
-    fun join(s: Session, pin: String, name: String, lang: Lang) {
-        this.pin = pin; me = name; myLang = lang; host = false; target = s
+    /** True = never switch radios for speed (stays on Bluetooth, Wi-Fi left untouched). */
+    var btOnly = false
+    private val queue = ArrayDeque<Session>()
+
+    fun join(s: Session, pin: String, name: String, lang: Lang) = joinAny(listOf(s), pin, name, lang)
+
+    /** Tries each session in turn until one accepts the PIN. */
+    fun joinAny(list: List<Session>, pin: String, name: String, lang: Lang) {
+        this.pin = pin; me = name; myLang = lang; host = false
+        queue.clear(); queue.addAll(list)
         stopScan()
+        tryNext()
+    }
+
+    private fun tryNext() {
+        val s = queue.removeFirstOrNull() ?: run { onStatus { it.wrongPin }; return }
+        target = s
         onStatus { it.connecting }
         request(s.id)
     }
+
+    val peerCount get() = connected.size
 
     fun broadcast(j: JSONObject) = sendTo(connected.toList(), j)
 
@@ -99,8 +117,11 @@ class Mesh(
     private fun stopScan() { client.stopDiscovery(); scanning = false }
 
     private fun request(id: String) {
-        client.requestConnection("$pin|$me", id, lifecycle)
-            .addOnFailureListener { e -> onStatus(err(e)) }
+        val opts = ConnectionOptions.Builder()
+            .setConnectionType(if (btOnly) ConnectionType.NON_DISRUPTIVE else ConnectionType.BALANCED).build()
+        DebugLog.d("NET", "request connection to ${target?.host} btOnly=$btOnly")
+        client.requestConnection("$pin|$me", id, lifecycle, opts)
+            .addOnFailureListener { e -> if (queue.isNotEmpty()) tryNext() else onStatus(err(e)) }
     }
 
     private fun code(e: Exception): Int? = (e as? ApiException)?.statusCode
@@ -162,10 +183,11 @@ class Mesh(
 
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
             if (!result.status.isSuccess) {
-                if (!host) onStatus { it.wrongPin }
+                if (!host) { if (queue.isNotEmpty()) tryNext() else onStatus { it.wrongPin } }
                 return
             }
             connected += endpointId
+            queue.clear()
             links[endpointId] = 0; pushLinks()
             if (host) {
                 onStatus(joined())
