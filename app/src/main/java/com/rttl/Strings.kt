@@ -70,6 +70,15 @@ interface Str {
     val qrHint: String
     val noIp: String
     val back: String
+    fun updateAvailable(build: Int): String
+    val installUpdate: String
+    val checkUpdates: String
+    val checking: String
+    val upToDate: String
+    val updateFailed: String
+    val allowInstall: String
+    fun version(v: String): String
+    fun downloadingUpdate(p: Int): String
 }
 
 fun strings(lang: Lang): Str = when (lang) {
@@ -79,6 +88,15 @@ fun strings(lang: Lang): Str = when (lang) {
 }
 
 object En : Str {
+    override fun updateAvailable(build: Int) = "Update available (build $build)"
+    override val installUpdate = "Update"
+    override val checkUpdates = "Check for updates"
+    override val checking = "Checking for updates…"
+    override val upToDate = "You have the latest version"
+    override val updateFailed = "Can't reach the update server (offline?)"
+    override val allowInstall = "Allow RTTL to install updates, then tap Update again"
+    override fun version(v: String) = "Version $v"
+    override fun downloadingUpdate(p: Int) = "Downloading update… $p%"
     override val radioOff = "Turn on Bluetooth, Wi-Fi and Location (see Setup)"
     override val permsMissing = "Missing permissions (see Setup)"
     override val wrongPin = "Wrong PIN or the host refused"
@@ -155,6 +173,15 @@ object En : Str {
 }
 
 object Hu : Str {
+    override fun updateAvailable(build: Int) = "Frissítés érhető el ($build. build)"
+    override val installUpdate = "Frissítés"
+    override val checkUpdates = "Frissítések keresése"
+    override val checking = "Frissítések keresése…"
+    override val upToDate = "A legújabb verzió van telepítve"
+    override val updateFailed = "A frissítési szerver nem érhető el (nincs internet?)"
+    override val allowInstall = "Engedélyezd, hogy az RTTL frissítéseket telepítsen, majd koppints újra a Frissítésre"
+    override fun version(v: String) = "Verzió: $v"
+    override fun downloadingUpdate(p: Int) = "Frissítés letöltése… $p%"
     override val radioOff = "Kapcsold be a Bluetootht, a Wi-Fit és a helymeghatározást (lásd Beállítás)"
     override val permsMissing = "Hiányzó engedélyek (lásd Beállítás)"
     override val wrongPin = "Hibás PIN, vagy a gazda elutasította"
@@ -231,6 +258,15 @@ object Hu : Str {
 }
 
 object Cs : Str {
+    override fun updateAvailable(build: Int) = "K dispozici je aktualizace (sestavení $build)"
+    override val installUpdate = "Aktualizovat"
+    override val checkUpdates = "Zkontrolovat aktualizace"
+    override val checking = "Kontrola aktualizací…"
+    override val upToDate = "Máte nejnovější verzi"
+    override val updateFailed = "Server aktualizací není dostupný (offline?)"
+    override val allowInstall = "Povolte RTTL instalovat aktualizace a znovu klepněte na Aktualizovat"
+    override fun version(v: String) = "Verze $v"
+    override fun downloadingUpdate(p: Int) = "Stahování aktualizace… $p%"
     override val radioOff = "Zapněte Bluetooth, Wi-Fi a polohu (viz Nastavení)"
     override val permsMissing = "Chybí oprávnění (viz Nastavení)"
     override val wrongPin = "Špatný PIN nebo hostitel odmítl"

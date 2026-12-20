@@ -145,6 +145,20 @@ fun HomeScreen(vm: AppViewModel, askPerms: () -> Unit) {
         }
         Text(s.tagline, color = Muted)
 
+        vm.update?.let { u ->
+            Surface(shape = RoundedCornerShape(16.dp), color = Mine, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.updateAvailable(u.build), fontWeight = FontWeight.SemiBold)
+                        vm.updateProgress?.let { Text(s.downloadingUpdate(it), color = Muted, fontSize = 12.sp) }
+                        vm.updateStatus?.let { Text(it(s), color = Warn, fontSize = 12.sp) }
+                    }
+                    if (vm.updateProgress == null) Button(onClick = { vm.installUpdate() }) { Text(s.installUpdate) }
+                    else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                }
+            }
+        }
+
         OutlinedTextField(vm.name, vm::updateName, label = { Text(s.yourName) },
             singleLine = true, modifier = Modifier.fillMaxWidth())
 
@@ -254,6 +268,18 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
             CheckRow(s.voiceItem(vm.lang.label), vm.voiceOk, s.install, {
                 ctx.go(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA), Intent("com.android.settings.TTS_SETTINGS"))
             })
+            Surface(shape = RoundedCornerShape(16.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.version(vm.versionName), fontWeight = FontWeight.SemiBold)
+                        vm.update?.let { Text(s.updateAvailable(it.build), color = Accent, fontSize = 12.sp) }
+                        vm.updateProgress?.let { Text(s.downloadingUpdate(it), color = Muted, fontSize = 12.sp) }
+                        vm.updateStatus?.let { Text(it(s), color = Muted, fontSize = 12.sp) }
+                    }
+                    if (vm.update != null) FilledTonalButton(onClick = { vm.installUpdate() }) { Text(s.installUpdate) }
+                    else FilledTonalButton(onClick = { vm.checkUpdate(manual = true) }) { Text(s.checkUpdates) }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Text(s.helpBody, color = Muted, fontSize = 13.sp)
         }

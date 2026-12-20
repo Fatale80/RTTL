@@ -65,6 +65,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val sessions = mutableStateListOf<Session>()
     var joinTarget by mutableStateOf<Session?>(null)
 
+    // Updates
+    var update by mutableStateOf<Release?>(null)
+    var updateProgress by mutableStateOf<Int?>(null)
+    var updateStatus by mutableStateOf<Txt?>(null)
+    val versionName: String = BuildConfig.VERSION_NAME
+
     // Setup checklist
     var permsOk by mutableStateOf(false)
     var btOn by mutableStateOf(false)
@@ -96,7 +102,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onProblem = { warning = it },
     )
 
-    init { checkPacks(); refreshChecks() }
+    init { checkPacks(); refreshChecks(); checkUpdate(manual = false) }
+
+    fun checkUpdate(manual: Boolean) = viewModelScope.launch {
+        if (manual) updateStatus = { s -> s.checking }
+        val r = Updater.latest()
+        when {
+            r == null -> if (manual) updateStatus = { s -> s.updateFailed }
+            r.build > Updater.current -> { update = r; updateStatus = null }
+            else -> { update = null; if (manual) updateStatus = { s -> s.upToDate } }
+        }
+    }
+
+    fun installUpdate() {
+        val r = update ?: return
+        if (updateProgress != null) return
+        viewModelScope.launch {
+            updateProgress = 0
+            runCatching { Updater.download(ctx, r.url) { updateProgress = it } }
+                .onSuccess { f -> if (!Updater.install(ctx, f)) updateStatus = { s -> s.allowInstall } }
+                .onFailure { e -> val m = e.message ?: ""; updateStatus = { s -> s.error(m) } }
+            updateProgress = null
+        }
+    }
 
     private fun refreshVoice() { voiceOk = voice.supports(lang) }
 
