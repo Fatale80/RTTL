@@ -94,6 +94,7 @@ interface Str {
     fun speechDownloading(p: Int): String
     val speechScheduled: String
     val speechNotOnDevice: String
+    fun link(q: Int): String
 }
 
 fun strings(lang: Lang): Str = when (lang) {
@@ -103,6 +104,7 @@ fun strings(lang: Lang): Str = when (lang) {
 }
 
 object En : Str {
+    override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (slow)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "connecting…" }
     override val testSpeech = "Test"
     override val testHint = "Tap Test and say a sentence"
     override fun speechDownloading(p: Int) = if (p < 0) "Downloading…" else "Downloading… $p%"
@@ -203,6 +205,7 @@ object En : Str {
 }
 
 object Hu : Str {
+    override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (lassú)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "kapcsolódás…" }
     override val testSpeech = "Teszt"
     override val testHint = "Koppints a Tesztre és mondj egy mondatot"
     override fun speechDownloading(p: Int) = if (p < 0) "Letöltés…" else "Letöltés… $p%"
@@ -303,6 +306,7 @@ object Hu : Str {
 }
 
 object Cs : Str {
+    override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (pomalé)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "připojování…" }
     override val testSpeech = "Test"
     override val testHint = "Klepněte na Test a řekněte větu"
     override fun speechDownloading(p: Int) = if (p < 0) "Stahování…" else "Stahování… $p%"

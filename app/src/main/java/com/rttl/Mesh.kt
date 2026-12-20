@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
+import com.google.android.gms.nearby.connection.BandwidthInfo
 import com.google.android.gms.nearby.connection.ConnectionInfo
 import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
 import com.google.android.gms.nearby.connection.ConnectionResolution
@@ -29,7 +30,11 @@ class Mesh(
     private val onRoster: (List<String>) -> Unit,
     private val onMessage: (JSONObject) -> Unit,
     private val onSessions: (List<Session>) -> Unit,
+    /** Per peer: name to link quality (1 = Bluetooth LE, 2 = Bluetooth, 3 = Wi-Fi). */
+    private val onLinks: (List<Pair<String, Int>>) -> Unit = {},
 ) {
+    private val links = linkedMapOf<String, Int>()
+    private fun pushLinks() = onLinks(links.map { (id, q) -> (pendingNames[id] ?: "?") to q })
     private val client = Nearby.getConnectionsClient(context)
     private val strategy = Strategy.P2P_STAR
     private val service = "com.rttl.v1"
@@ -78,7 +83,7 @@ class Mesh(
 
     fun stop() {
         client.stopAdvertising(); client.stopDiscovery(); client.stopAllEndpoints()
-        connected.clear(); pendingNames.clear(); peerInfo.clear(); found.clear()
+        connected.clear(); pendingNames.clear(); peerInfo.clear(); found.clear(); links.clear(); pushLinks()
         scanning = false; host = false; rejoin = false; target = null
         onSessions(emptyList())
     }
@@ -157,6 +162,7 @@ class Mesh(
                 return
             }
             connected += endpointId
+            links[endpointId] = 0; pushLinks()
             if (host) {
                 onStatus(joined())
             } else {
@@ -167,8 +173,13 @@ class Mesh(
             }
         }
 
+        override fun onBandwidthChanged(endpointId: String, info: BandwidthInfo) {
+            links[endpointId] = info.quality; pushLinks()
+        }
+
         override fun onDisconnected(endpointId: String) {
             connected -= endpointId
+            links.remove(endpointId); pushLinks()
             peerInfo.remove(endpointId)
             if (host) {
                 onStatus(joined()); broadcastRoster()

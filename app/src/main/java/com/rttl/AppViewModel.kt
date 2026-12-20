@@ -66,6 +66,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var speechNote by mutableStateOf<Txt?>(null)
     var testText by mutableStateOf<String?>(null)
     val talking = mutableStateListOf<String>()
+    val links = mutableStateListOf<Pair<String, Int>>()
     val s: Str get() = strings(lang)
     val messages = mutableStateListOf<Msg>()
     val roster = mutableStateListOf<String>()
@@ -110,6 +111,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onRoster = { roster.clear(); roster.addAll(it) },
         onMessage = ::onRemote,
         onSessions = { sessions.clear(); sessions.addAll(it) },
+        onLinks = { links.clear(); links.addAll(it) },
     )
     private val speech = Speech(app,
         onPartial = { local(it, final = false) },

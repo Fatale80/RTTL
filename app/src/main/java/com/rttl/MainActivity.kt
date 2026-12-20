@@ -418,6 +418,9 @@ fun SessionScreen(vm: AppViewModel) {
                     fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Accent, letterSpacing = 2.sp)
                 Text(vm.roster.joinToString("   ").ifEmpty { vm.status?.invoke(s) ?: "" },
                     color = Muted, fontSize = 13.sp, maxLines = 2)
+                if (vm.links.isNotEmpty()) Text(
+                    vm.links.joinToString("   ") { (n, q) -> if (vm.isHost) "$n: ${s.link(q)}" else s.link(q) },
+                    color = if (vm.links.any { it.second in 1..2 }) Warn else Good, fontSize = 12.sp, maxLines = 2)
             }
             val group = vm.roster.size > 2
             if (!group) IconButton(onClick = { vm.chatView = !vm.chatView }) {
