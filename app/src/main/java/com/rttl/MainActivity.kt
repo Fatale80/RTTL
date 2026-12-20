@@ -86,7 +86,7 @@ fun App(vm: AppViewModel) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { res ->
         if (res.values.all { it }) pending?.invoke()
-        else vm.status = "Microphone and Nearby devices permissions are required"
+        else vm.status = { it.permsNeeded }
         pending = null
     }
     val withPerms: (() -> Unit) -> Unit = { action -> pending = action; launcher.launch(permissions()) }
@@ -107,19 +107,20 @@ fun App(vm: AppViewModel) {
 fun SetupScreen(vm: AppViewModel, withPerms: (() -> Unit) -> Unit) {
     var code by remember { mutableStateOf("") }
     var help by remember { mutableStateOf(false) }
+    val s = vm.s
     Column(
         Modifier.fillMaxSize().systemBarsPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Text("RTTL", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Accent)
-        Text("Talk in your language. Everyone hears theirs. Works offline.",
+        Text(s.tagline,
             color = Color(0xFFA9B0BE))
 
-        OutlinedTextField(vm.name, vm::updateName, label = { Text("Your name") },
+        OutlinedTextField(vm.name, vm::updateName, label = { Text(s.yourName) },
             singleLine = true, modifier = Modifier.fillMaxWidth())
 
-        Text("I speak", fontWeight = FontWeight.SemiBold)
+        Text(s.iSpeak, fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Lang.entries.forEach { l ->
                 FilterChip(selected = vm.lang == l, onClick = { vm.selectLang(l) },
@@ -129,11 +130,11 @@ fun SetupScreen(vm: AppViewModel, withPerms: (() -> Unit) -> Unit) {
 
         Surface(shape = RoundedCornerShape(16.dp), color = Card) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(vm.packStatus, Modifier.weight(1f),
+                Text(vm.packStatus(s), Modifier.weight(1f),
                     color = if (vm.packsReady) Color(0xFF8BE9A8) else Color(0xFFFFB86B))
                 when {
                     vm.downloading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
-                    !vm.packsReady -> TextButton(onClick = { vm.downloadPacks() }) { Text("Download") }
+                    !vm.packsReady -> TextButton(onClick = { vm.downloadPacks() }) { Text(s.download) }
                 }
             }
         }
@@ -141,43 +142,37 @@ fun SetupScreen(vm: AppViewModel, withPerms: (() -> Unit) -> Unit) {
         Button(
             onClick = { withPerms { vm.host() } },
             modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(16.dp),
-        ) { Text("Host a session", fontSize = 18.sp) }
+        ) { Text(s.host, fontSize = 18.sp) }
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(
-                code, { code = it.filter(Char::isDigit).take(4) }, label = { Text("Session PIN") },
+                code, { code = it.filter(Char::isDigit).take(4) }, label = { Text(s.pin) },
                 singleLine = true, modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             )
             FilledTonalButton(
                 onClick = { withPerms { vm.join(code) } }, enabled = code.length == 4,
                 modifier = Modifier.height(56.dp), shape = RoundedCornerShape(16.dp),
-            ) { Text("Join", fontSize = 18.sp) }
+            ) { Text(s.join, fontSize = 18.sp) }
         }
 
-        if (vm.status.isNotEmpty()) Text(vm.status, color = Color(0xFFFF8F8F))
-        TextButton(onClick = { help = !help }) { Text(if (help) "Hide help" else "Help: offline setup") }
-        if (help) HelpText()
+        vm.status?.let { Text(it(s), color = Color(0xFFFF8F8F)) }
+        TextButton(onClick = { help = !help }) { Text(if (help) s.hideHelp else s.help) }
+        if (help) HelpText(s)
     }
 }
 
 @Composable
-private fun HelpText() {
+private fun HelpText(s: Str) {
     Text(
-        """
-        One-time setup on each phone (needs internet once):
-        1. Tap Download above (translation packs).
-        2. Offline speech: Google app › Settings › Voice › Offline speech recognition › add English, Magyar, Čeština.
-        3. Voices: Settings › Accessibility › Text-to-speech › Speech Services by Google › Install voice data › add Hungarian and Czech.
-        4. Use earbuds for best results.
-        Then everything works without internet. Phones connect over Bluetooth / Wi-Fi Direct.
-        """.trimIndent(),
+        s.helpBody,
         color = Color(0xFFA9B0BE), fontSize = 14.sp,
     )
 }
 
 @Composable
 fun SessionScreen(vm: AppViewModel) {
+    val s = vm.s
     val list = rememberLazyListState()
     LaunchedEffect(vm.messages.size) {
         if (vm.messages.isNotEmpty()) list.animateScrollToItem(vm.messages.lastIndex)
@@ -186,19 +181,19 @@ fun SessionScreen(vm: AppViewModel) {
         // Header
         Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (vm.isHost) "PIN ${vm.pin}" else "Session ${vm.pin}",
+                Text(if (vm.isHost) s.hostPin(vm.pin) else s.session(vm.pin),
                     fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Accent)
-                Text(vm.roster.joinToString("   ").ifEmpty { vm.status },
+                Text(vm.roster.joinToString("   ").ifEmpty { vm.status?.invoke(s) ?: "" },
                     color = Color(0xFFA9B0BE), fontSize = 13.sp, maxLines = 2)
             }
-            IconButton(onClick = { vm.leave() }) { Icon(Icons.Filled.Close, "Leave") }
+            IconButton(onClick = { vm.leave() }) { Icon(Icons.Filled.Close, s.leave) }
         }
         HorizontalDivider(color = Color(0xFF232733))
 
         // Conversation
         Box(Modifier.weight(1f)) {
             if (vm.messages.isEmpty()) {
-                Text("Tap the mic and speak.\nOthers read and hear you in their language.",
+                Text(s.empty,
                     Modifier.align(Alignment.Center).padding(32.dp),
                     color = Color(0xFF6E7687), fontSize = 16.sp)
             }
@@ -209,7 +204,7 @@ fun SessionScreen(vm: AppViewModel) {
         }
 
         vm.warning?.let {
-            Text(it, Modifier.fillMaxWidth().background(Color(0xFF3A2A12)).padding(10.dp),
+            Text(it(s), Modifier.fillMaxWidth().background(Color(0xFF3A2A12)).padding(10.dp),
                 color = Color(0xFFFFCC88), fontSize = 13.sp)
         }
 

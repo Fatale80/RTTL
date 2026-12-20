@@ -29,14 +29,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var screen by mutableStateOf(Screen.SETUP)
     var pin by mutableStateOf("")
     var isHost by mutableStateOf(false)
-    var status by mutableStateOf("")
+    var status by mutableStateOf<Txt?>(null)
     var packsReady by mutableStateOf(false)
     var downloading by mutableStateOf(false)
-    var packStatus by mutableStateOf("Checking offline packs…")
+    var packStatus by mutableStateOf<Txt>({ it.packsChecking })
     var micOn by mutableStateOf(false)
     var listening by mutableStateOf(false)
     var voiceOn by mutableStateOf(true)
-    var warning by mutableStateOf<String?>(null)
+    var warning by mutableStateOf<Txt?>(null)
+    val s: Str get() = strings(lang)
     val messages = mutableStateListOf<Msg>()
     val roster = mutableStateListOf<String>()
 
@@ -78,8 +79,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     .map { it.language }.toSet()
             }
             packsReady = packLangs.all { it.mlkit in have }
-            packStatus = if (packsReady) "Offline packs ready" else "Offline packs not downloaded"
-        }.onFailure { packStatus = "Offline packs not downloaded" }
+            packStatus = { s -> if (packsReady) s.packsReady else s.packsMissing }
+        }.onFailure { packStatus = { s -> s.packsMissing } }
     }
 
     fun downloadPacks() {
@@ -88,7 +89,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 packLangs.forEachIndexed { i, l ->
-                    packStatus = "Downloading ${l.label} (${i + 1}/${packLangs.size}, ~30 MB)…"
+                    packStatus = { s -> s.downloading(l.label, i + 1, packLangs.size) }
                     val client = Translation.getClient(
                         TranslatorOptions.Builder()
                             .setSourceLanguage(Lang.EN.mlkit).setTargetLanguage(l.mlkit).build()
@@ -100,11 +101,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     } finally { client.close() }
                 }
                 packsReady = true
-                packStatus = "Offline packs ready"
+                packStatus = { s -> s.packsReady }
             } catch (e: TimeoutCancellationException) {
-                packStatus = "Download timed out. Check internet and Google Play services, then retry."
+                packStatus = { s -> s.downloadTimeout }
             } catch (e: Exception) {
-                packStatus = "Download failed: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
+                val m = "${e.javaClass.simpleName} ${e.message ?: ""}".trim(); packStatus = { s -> s.downloadFailed(m) }
             } finally {
                 downloading = false
             }
@@ -125,14 +126,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun start(connect: () -> Unit) {
         messages.clear(); roster.clear(); warning = null
-        if (!voice.supports(lang)) warning = "No ${lang.label} voice installed (see Help)"
+        if (!voice.supports(lang)) warning = { s -> s.noVoice(lang.label) }
         screen = Screen.SESSION
         connect()
     }
 
     fun leave() {
         speech.stop(); voice.stop(); mesh.stop()
-        micOn = false; screen = Screen.SETUP; status = ""
+        micOn = false; screen = Screen.SETUP; status = null
     }
 
     // ---------- session ----------
@@ -169,7 +170,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!final) return
         viewModelScope.launch {
             val out = runCatching { translator.translate(text, from, lang) }
-                .getOrElse { warning = "Translation failed: ${it.message}"; text }
+                .getOrElse { e -> warning = { s -> s.translationFailed(e.message ?: "") }; text }
             update(id) { it.copy(translated = out) }
             if (voiceOn) speak(out)
         }
@@ -178,7 +179,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun speak(text: String) {
         speech.pause() // avoid the mic hearing the phone's own voice
         val ok = voice.speak(text, lang) { if (micOn) speech.resume() }
-        if (!ok) { warning = "No ${lang.label} voice installed (see Help)"; if (micOn) speech.resume() }
+        if (!ok) { warning = { s -> s.noVoice(lang.label) }; if (micOn) speech.resume() }
     }
 
     private fun upsert(m: Msg) {

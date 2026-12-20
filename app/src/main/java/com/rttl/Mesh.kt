@@ -23,7 +23,7 @@ import org.json.JSONObject
  */
 class Mesh(
     context: Context,
-    private val onStatus: (String) -> Unit,
+    private val onStatus: (Txt) -> Unit,
     private val onRoster: (List<String>) -> Unit,
     private val onMessage: (JSONObject) -> Unit,
 ) {
@@ -44,8 +44,8 @@ class Mesh(
         client.startAdvertising(
             "BL|$pin|$name", service, lifecycle,
             AdvertisingOptions.Builder().setStrategy(strategy).build(),
-        ).addOnSuccessListener { onStatus("Hosting · waiting for others"); broadcastRoster() }
-            .addOnFailureListener { onStatus("Could not host: ${it.message}") }
+        ).addOnSuccessListener { onStatus { it.hosting }; broadcastRoster() }
+            .addOnFailureListener { e -> onStatus { it.cantHost(e.message ?: "") } }
     }
 
     fun join(pin: String, name: String, lang: Lang) {
@@ -57,9 +57,11 @@ class Mesh(
         client.startDiscovery(
             service, discovery,
             DiscoveryOptions.Builder().setStrategy(strategy).build(),
-        ).addOnSuccessListener { onStatus("Looking for session $pin…") }
-            .addOnFailureListener { onStatus("Could not search: ${it.message}") }
+        ).addOnSuccessListener { onStatus { it.lookingFor(pin) } }
+            .addOnFailureListener { e -> onStatus { it.cantSearch(e.message ?: "") } }
     }
+
+    private fun joined(): Txt { val n = connected.size; return { it.hostingJoined(n) } }
 
     fun broadcast(j: JSONObject) = sendTo(connected.toList(), j)
 
@@ -84,9 +86,9 @@ class Mesh(
         override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
             if (!info.endpointName.startsWith("BL|$pin|")) return
             client.stopDiscovery()
-            onStatus("Connecting…")
+            onStatus { it.connecting }
             client.requestConnection("$pin|$me", endpointId, lifecycle)
-                .addOnFailureListener { onStatus("Connect failed, retrying…"); discover() }
+                .addOnFailureListener { onStatus { s -> s.connectRetry }; discover() }
         }
 
         override fun onEndpointLost(endpointId: String) {}
@@ -105,13 +107,13 @@ class Mesh(
 
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
             if (!result.status.isSuccess) {
-                onStatus("Connection refused"); if (!host) discover(); return
+                onStatus { it.refused }; if (!host) discover(); return
             }
             connected += endpointId
             if (host) {
-                onStatus("Hosting · ${connected.size} joined")
+                onStatus(joined())
             } else {
-                onStatus("Connected to ${pendingNames[endpointId]}")
+                val nm = pendingNames[endpointId] ?: ""; onStatus { it.connectedTo(nm) }
                 sendTo(listOf(endpointId), JSONObject().put("type", "hello")
                     .put("name", me).put("lang", myLang.code))
             }
@@ -120,8 +122,8 @@ class Mesh(
         override fun onDisconnected(endpointId: String) {
             connected -= endpointId
             peerInfo.remove(endpointId)
-            if (host) { onStatus("Hosting · ${connected.size} joined"); broadcastRoster() }
-            else { onStatus("Lost host, searching again…"); onRoster(emptyList()); discover() }
+            if (host) { onStatus(joined()); broadcastRoster() }
+            else { onStatus { it.lostHost }; onRoster(emptyList()); discover() }
         }
     }
 

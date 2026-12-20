@@ -83,7 +83,7 @@ class Speech(
     private val onPartial: (String) -> Unit,
     private val onFinal: (String) -> Unit,
     private val onListening: (Boolean) -> Unit,
-    private val onProblem: (String) -> Unit,
+    private val onProblem: (Txt) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var rec: SpeechRecognizer? = null
@@ -134,7 +134,7 @@ class Speech(
     private fun listen() {
         if (!active || paused) return
         if (!useOnDevice && !SpeechRecognizer.isRecognitionAvailable(context)) {
-            onProblem("No speech recognition service on this phone"); return
+            onProblem { it.noRecognizer }; return
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -144,7 +144,7 @@ class Speech(
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
         runCatching { rec?.startListening(intent) }
-            .onFailure { onProblem("Mic error: ${it.message}"); again(1000) }
+            .onFailure { e -> onProblem { it.micError(e.message ?: "") }; again(1000) }
     }
 
     private fun again(delay: Long = 150) {
@@ -178,12 +178,12 @@ class Speech(
                 12, 13 -> if (useOnDevice) {
                     useOnDevice = false; recreate(); again()
                 } else {
-                    onProblem("Install offline ${lang.label} speech pack (see Help)"); again(3000)
+                    onProblem { s -> s.installSpeech(lang.label) }; again(3000)
                 }
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                    onProblem("Microphone permission denied")
+                    onProblem { it.micDenied }
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
-                    onProblem("Needs offline ${lang.label} speech pack (see Help)"); again(2000)
+                    onProblem { s -> s.installSpeech(lang.label) }; again(2000)
                 }
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT, 11 -> {
                     recreate(); again(400)
