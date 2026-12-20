@@ -178,41 +178,63 @@ fun HomeScreen(vm: AppViewModel, askPerms: () -> Unit) {
             }
         }
 
-        OutlinedTextField(vm.name, vm::updateName, label = { Text(s.yourName) },
-            leadingIcon = { Text(vm.avatar, fontSize = 22.sp) },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
-        Text(s.avatar, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AVATARS.forEach { a ->
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape)
-                        .background(if (a == vm.avatar) Accent.copy(alpha = 0.35f) else Card)
-                        .clickable { vm.chooseAvatar(a) },
-                    contentAlignment = Alignment.Center,
-                ) { Text(a, fontSize = 22.sp) }
-            }
-        }
-
-        Text(s.iSpeak, fontWeight = FontWeight.SemiBold)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Lang.entries.forEach { l ->
-                FilterChip(selected = vm.lang == l, onClick = { vm.selectLang(l) },
-                    label = { Text(l.label, fontSize = 16.sp) })
-            }
-        }
-
+        // When everything is set up, profile and setup collapse into one compact row.
         val allOk = vm.readyCount == vm.totalChecks
-        Surface(
-            shape = RoundedCornerShape(16.dp), color = Card,
-            modifier = Modifier.fillMaxWidth().clickable { vm.open(Screen.CHECKS) },
-        ) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (allOk) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline, null,
-                    tint = if (allOk) Good else Warn)
-                Spacer(Modifier.width(12.dp))
-                Text(s.setupReady(vm.readyCount, vm.totalChecks), Modifier.weight(1f),
-                    color = if (allOk) Good else Warn, fontWeight = FontWeight.SemiBold)
-                Text("›", fontSize = 24.sp, color = Muted)
+        var editProfile by remember { mutableStateOf(false) }
+        val showProfile = editProfile || !allOk || vm.name.isBlank()
+        if (!showProfile) {
+            Surface(shape = RoundedCornerShape(16.dp), color = Card,
+                modifier = Modifier.fillMaxWidth().clickable { editProfile = true }) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(vm.avatar, fontSize = 26.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(vm.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(vm.lang.label, color = Muted, fontSize = 13.sp)
+                    }
+                    Icon(Icons.Filled.CheckCircle, null, tint = Good)
+                    Spacer(Modifier.width(6.dp))
+                    Text("✎", fontSize = 20.sp, color = Muted)
+                }
+            }
+        } else {
+            OutlinedTextField(vm.name, vm::updateName, label = { Text(s.yourName) },
+                leadingIcon = { Text(vm.avatar, fontSize = 22.sp) },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text(s.avatar, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AVATARS.forEach { a ->
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape)
+                            .background(if (a == vm.avatar) Accent.copy(alpha = 0.35f) else Card)
+                            .clickable { vm.chooseAvatar(a) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(a, fontSize = 22.sp) }
+                }
+            }
+
+            Text(s.iSpeak, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Lang.entries.forEach { l ->
+                    FilterChip(selected = vm.lang == l, onClick = { vm.selectLang(l) },
+                        label = { Text(l.label, fontSize = 16.sp) })
+                }
+            }
+            if (allOk) TextButton(onClick = { editProfile = false }) { Text("OK") }
+        }
+        if (!allOk) {
+            Surface(
+                shape = RoundedCornerShape(16.dp), color = Card,
+                modifier = Modifier.fillMaxWidth().clickable { vm.open(Screen.CHECKS) },
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (allOk) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline, null,
+                        tint = if (allOk) Good else Warn)
+                    Spacer(Modifier.width(12.dp))
+                    Text(s.setupReady(vm.readyCount, vm.totalChecks), Modifier.weight(1f),
+                        color = if (allOk) Good else Warn, fontWeight = FontWeight.SemiBold)
+                    Text("›", fontSize = 24.sp, color = Muted)
+                }
             }
         }
 
