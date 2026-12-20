@@ -249,27 +249,61 @@ private fun PinDialog(s: Str, host: String, onCancel: () -> Unit, onJoin: (Strin
 fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
     val s = vm.s
     val ctx = LocalContext.current
+    val openSpeech = { ctx.go(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent(Settings.ACTION_SETTINGS)) }
+
+    // Each step: id, done?, action. "Set up everything" runs them one after another.
+    val steps: List<Triple<String, Boolean, () -> Unit>> = buildList {
+        add(Triple("perms", vm.permsOk, askPerms))
+        add(Triple("bt", vm.btOn, { ctx.go(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }))
+        add(Triple("wifi", vm.wifiOn, {
+            if (Build.VERSION.SDK_INT >= 29) ctx.go(Intent(Settings.Panel.ACTION_WIFI), Intent(Settings.ACTION_WIFI_SETTINGS))
+            else ctx.go(Intent(Settings.ACTION_WIFI_SETTINGS))
+        }))
+        add(Triple("loc", vm.locOn, { ctx.go(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }))
+        add(Triple("packs", vm.packsReady || vm.downloading, { vm.downloadPacks(); vm.checkTick++ }))
+        add(Triple("speech", vm.speechOk != false, { if (vm.installSpeech()) vm.checkTick++ else openSpeech() }))
+        add(Triple("voice", vm.voiceOk, { ctx.go(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA), Intent("com.android.settings.TTS_SETTINGS")) }))
+        add(Triple("battery", vm.batteryOk, {
+            ctx.go(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")),
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }))
+        if (vm.isSamsung) add(Triple("samsung", vm.samsungDone, { openSpeech() }))
+    }
+    val tried = remember { mutableStateListOf<String>() }
+    LaunchedEffect(vm.autoSetup, vm.checkTick) {
+        if (!vm.autoSetup) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        val next = steps.firstOrNull { !it.second && it.first !in tried }
+        if (next == null) { vm.autoSetup = false; tried.clear(); return@LaunchedEffect }
+        tried += next.first
+        next.third()
+    }
+
     Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState())) {
-        TopBar(s.setup, { vm.open(Screen.HOME) }, s.back)
+        TopBar(s.setup, { vm.autoSetup = false; vm.open(Screen.HOME) }, s.back)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (vm.readyCount < vm.totalChecks) {
+                Button(
+                    onClick = { tried.clear(); vm.autoSetup = true; vm.checkTick++ },
+                    enabled = !vm.autoSetup,
+                    modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(16.dp),
+                ) { Text(s.setupAll, fontSize = 17.sp) }
+            }
             CheckRow(s.permissions, vm.permsOk, s.allow, askPerms, s.openSettings, onAction2 = { ctx.go(ctx.appSettings()) })
-            CheckRow(s.bluetooth, vm.btOn, s.turnOn, {
-                ctx.go(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-            })
-            CheckRow(s.wifi, vm.wifiOn, s.turnOn, {
-                if (Build.VERSION.SDK_INT >= 29) ctx.go(Intent(Settings.Panel.ACTION_WIFI), Intent(Settings.ACTION_WIFI_SETTINGS))
-                else ctx.go(Intent(Settings.ACTION_WIFI_SETTINGS))
-            })
-            CheckRow(s.location, vm.locOn, s.turnOn, { ctx.go(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) })
+            CheckRow(s.bluetooth, vm.btOn, s.turnOn, steps[1].third)
+            CheckRow(s.wifi, vm.wifiOn, s.turnOn, steps[2].third)
+            CheckRow(s.location, vm.locOn, s.turnOn, steps[3].third)
             CheckRow(s.packs, vm.packsReady, s.install, { vm.downloadPacks() },
                 busy = vm.downloading, detail = vm.packStatus(s))
             CheckRow(s.speech(vm.lang.label), vm.speechOk, s.install, {
-                if (!vm.installSpeech()) ctx.go(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent(Settings.ACTION_SETTINGS))
-            }, s.openSettings, { ctx.go(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent(Settings.ACTION_SETTINGS)) },
-                detail = if (vm.speechOk == null) s.cantCheck else null)
-            CheckRow(s.voiceItem(vm.lang.label), vm.voiceOk, s.install, {
-                ctx.go(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA), Intent("com.android.settings.TTS_SETTINGS"))
-            })
+                if (!vm.installSpeech()) openSpeech()
+            }, s.openSettings, openSpeech, detail = if (vm.speechOk == null) s.cantCheck else null)
+            CheckRow(s.voiceItem(vm.lang.label), vm.voiceOk, s.install, steps[6].third)
+            CheckRow(s.battery, vm.batteryOk, s.allow, steps[7].third)
+            if (vm.isSamsung) {
+                CheckRow(s.samsungAi, vm.samsungDone, s.openSettings, openSpeech, s.markDone,
+                    { vm.markSamsungDone() }, detail = s.samsungHint)
+            }
             Surface(shape = RoundedCornerShape(16.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

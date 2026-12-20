@@ -81,9 +81,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var locOn by mutableStateOf(false)
     var speechOk by mutableStateOf<Boolean?>(null) // null = can't check on this phone
     var voiceOk by mutableStateOf(false)
+    var batteryOk by mutableStateOf(false)
+    val isSamsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+    var samsungDone by mutableStateOf(prefs.getBoolean("samsungDone", false))
+    var autoSetup by mutableStateOf(false)
+    var checkTick by mutableStateOf(0)
+    fun markSamsungDone() { samsungDone = true; prefs.edit().putBoolean("samsungDone", true).apply() }
     val essentialsOk get() = permsOk && btOn && wifiOn && locOn
-    val readyCount get() = listOf(permsOk, btOn, wifiOn, locOn, packsReady, speechOk != false, voiceOk).count { it }
-    val totalChecks = 7
+    private val checkList get() = listOf(permsOk, btOn, wifiOn, locOn, packsReady, speechOk != false, voiceOk, batteryOk) +
+        (if (isSamsung) listOf(samsungDone) else emptyList())
+    val readyCount get() = checkList.count { it }
+    val totalChecks get() = checkList.size
 
     private val deviceId = UUID.randomUUID().toString().take(6)
     private var seq = 0
@@ -108,7 +116,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onEngine = { engine = it },
     )
 
-    init { checkPacks(); refreshChecks(); checkUpdate(manual = false) }
+    init {
+        checkPacks(); refreshChecks(); checkUpdate(manual = false)
+        // First launch: open Setup and run it automatically.
+        if (!prefs.getBoolean("setupShown", false)) {
+            prefs.edit().putBoolean("setupShown", true).apply()
+            screen = Screen.CHECKS; autoSetup = true
+        }
+    }
 
     fun checkUpdate(manual: Boolean) = viewModelScope.launch {
         if (manual) updateStatus = { s -> s.checking }
@@ -152,7 +167,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
         }.getOrDefault(false)
         voiceOk = voice.supports(lang)
+        batteryOk = runCatching {
+            ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+        }.getOrDefault(false)
         checkSpeech()
+        checkTick++
         if (screen == Screen.HOME && essentialsOk) mesh.scan(name, lang)
     }
 

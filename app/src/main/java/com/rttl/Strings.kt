@@ -84,6 +84,11 @@ interface Str {
     val micOffHint: String
     val typeMessage: String
     val send: String
+    val setupAll: String
+    val battery: String
+    val samsungAi: String
+    val samsungHint: String
+    val markDone: String
 }
 
 fun strings(lang: Lang): Str = when (lang) {
@@ -93,6 +98,11 @@ fun strings(lang: Lang): Str = when (lang) {
 }
 
 object En : Str {
+    override val setupAll = "Set up everything"
+    override val battery = "No battery limits for RTTL"
+    override val samsungAi = "Samsung: turn off extra AI features"
+    override val samsungHint = "Turn off Samsung's AI voice/translation enhancements and choose Google as voice input. Then tap Done."
+    override val markDone = "Done"
     override fun speakingNow(names: String) = "$names speaking…"
     override fun listeningVia(engine: String) = "Listening · $engine"
     override val micOffHint = "Mic off · tap to talk"
@@ -183,6 +193,11 @@ object En : Str {
 }
 
 object Hu : Str {
+    override val setupAll = "Minden beállítása"
+    override val battery = "Nincs akkumulátor-korlátozás az RTTL-nél"
+    override val samsungAi = "Samsung: extra AI funkciók kikapcsolása"
+    override val samsungHint = "Kapcsold ki a Samsung AI hang-/fordítási funkcióit, és válaszd a Google-t hangbevitelnek. Utána koppints a Kész gombra."
+    override val markDone = "Kész"
     override fun speakingNow(names: String) = "$names beszél…"
     override fun listeningVia(engine: String) = "Figyel · $engine"
     override val micOffHint = "Mikrofon ki · koppints a beszédhez"
@@ -273,6 +288,11 @@ object Hu : Str {
 }
 
 object Cs : Str {
+    override val setupAll = "Nastavit vše"
+    override val battery = "Bez omezení baterie pro RTTL"
+    override val samsungAi = "Samsung: vypnout doplňkové AI funkce"
+    override val samsungHint = "Vypněte AI vylepšení hlasu/překladu od Samsungu a jako hlasový vstup zvolte Google. Pak klepněte na Hotovo."
+    override val markDone = "Hotovo"
     override fun speakingNow(names: String) = "$names mluví…"
     override fun listeningVia(engine: String) = "Poslouchám · $engine"
     override val micOffHint = "Mikrofon vypnut · klepněte a mluvte"
