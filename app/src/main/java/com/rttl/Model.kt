@@ -27,7 +27,8 @@ data class Msg(
     val sentTo: Int = -1, // own messages: phones it went to (0 = nobody connected)
 )
 
-val AVATARS = listOf("🙂", "😎", "🦊", "🐻", "🐱", "🐶", "🦁", "🐼", "🐸", "🦉", "🌻", "⭐", "🚀", "⚽", "🎧", "☕")
+val AVATARS = listOf("🙂", "😎", "🦊", "🐻", "🐱", "🐶", "🦁", "🐼", "🐸", "🦉", "🌻", "⭐", "🚀", "⚽", "🎧", "☕",
+    "🇭🇺", "🇨🇿", "🇸🇰", "🇬🇧", "🇮🇪", "🇺🇸", "🇩🇪", "🇦🇹", "🇵🇱", "🇷🇴", "🇭🇷", "🇸🇮", "🇮🇹", "🇫🇷", "🇪🇸", "🇺🇦", "🇪🇺")
 
 enum class Screen { HOME, CHECKS, SHARE, SESSION, LOG }
 
