@@ -41,7 +41,7 @@ class TextTranslator {
         val t0 = System.currentTimeMillis()
         DebugLog.d("MT", "${from.code}->${to.code} start \"${text.take(60)}\"")
         return try {
-            kotlinx.coroutines.withTimeout(30_000) {
+            kotlinx.coroutines.withTimeout(120_000) { // first use of a language downloads its pack (~30 MB)
                 t.downloadModelIfNeeded().await()
                 DebugLog.d("MT", "${from.code}->${to.code} models ready (${System.currentTimeMillis() - t0} ms)")
                 t.translate(text).await()

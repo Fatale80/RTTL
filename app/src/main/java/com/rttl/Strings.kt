@@ -141,6 +141,7 @@ fun strings(lang: Lang): Str = when (lang) {
     Lang.EN -> En
     Lang.HU -> Hu
     Lang.CS -> Cs
+    else -> En // interface in English for the other languages
 }
 
 object En : Str {

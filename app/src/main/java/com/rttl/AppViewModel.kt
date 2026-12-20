@@ -197,7 +197,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         checkPacks(); refreshChecks(); checkUpdate(manual = false)
         viewModelScope.launch {
             while (true) {
-                delay(20_000)
+                delay(60_000) // search for sessions once per minute
                 // Conversations are never saved; drop anything older than 24 h.
                 val cutoff = System.currentTimeMillis() - 24 * 3600_000L
                 messages.removeAll { it.time < cutoff }
@@ -238,7 +238,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- setup ----------
 
-    fun selectLang(l: Lang) { lang = l; save(); refreshChecks() }
+    fun selectLang(l: Lang) { lang = l; save(); refreshChecks(); checkPacks() }
     fun updateName(n: String) { name = n.take(24); save() }
     private fun save() = prefs.edit().putString("name", name).putString("lang", lang.code).apply()
 
@@ -311,7 +311,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // English is built into ML Kit; only HU and CS packs are downloaded.
-    private val packLangs = Lang.entries.filter { it != Lang.EN }
+    // Only the own language pack is needed up front; others download on demand when someone speaks them.
+    private val packLangs get() = listOf(lang).filter { it != Lang.EN }
 
     private fun checkPacks() = viewModelScope.launch {
         runCatching {
@@ -396,9 +397,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val samples = mapOf(Lang.EN to "Good morning, how are you?", Lang.HU to "Jó reggelt, hogy vagy?", Lang.CS to "Dobré ráno, jak se máš?")
         val lines = mutableListOf<String>()
         // Both directions: what you send to others, and what others send to you.
-        val pairs = Lang.entries.filter { it != lang }.flatMap { o -> listOf(lang to o, o to lang) }
+        val pairs = Lang.primary.filter { it != lang }.flatMap { o -> listOf(lang to o, o to lang) }
         for ((from, to) in pairs) {
-            val r = try { translator.translate(samples.getValue(from), from, to) }
+            val src = samples[from] ?: runCatching { translator.translate(samples.getValue(Lang.EN), Lang.EN, from) }.getOrDefault("Hello")
+            val r = try { translator.translate(src, from, to) }
                 catch (e: TimeoutCancellationException) { "⚠ timeout" }
                 catch (e: Exception) { "⚠ " + (e.message ?: e.javaClass.simpleName) }
             lines += "${from.code.uppercase()}→${to.code.uppercase()}: $r"

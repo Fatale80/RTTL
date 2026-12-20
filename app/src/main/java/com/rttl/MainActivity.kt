@@ -213,13 +213,15 @@ fun HomeScreen(vm: AppViewModel, askPerms: () -> Unit) {
                 }
             }
 
+            var moreLangs by remember { mutableStateOf(false) }
             Text(s.iSpeak, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Lang.entries.forEach { l ->
+                (if (moreLangs || vm.lang !in Lang.primary) Lang.entries else Lang.primary).forEach { l ->
                     FilterChip(selected = vm.lang == l, onClick = { vm.selectLang(l) },
                         label = { Text(l.label, fontSize = 16.sp) })
                 }
             }
+            if (vm.lang in Lang.primary) TextButton(onClick = { moreLangs = !moreLangs }) { Text(if (moreLangs) "−" else "+ ${Lang.entries.size - 3}") }
             if (allOk) TextButton(onClick = { editProfile = false }) { Text("OK") }
         }
         if (!allOk) {
