@@ -45,6 +45,10 @@ fun requiredPermissions(): Array<String> = buildList {
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx = app
     private val prefs = app.getSharedPreferences("rttl", 0)
+    // Declared early: used by init blocks below.
+    var autoUpdate by mutableStateOf(prefs.getBoolean("autoUpdate", true))
+    val versions = mutableStateListOf<Int>()
+    var updateDownloaded by mutableStateOf(false)
 
     var name by mutableStateOf(prefs.getString("name", null) ?: Build.MODEL ?: "Me")
     var lang by mutableStateOf(Lang.of(prefs.getString("lang", "en")))
@@ -224,9 +228,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    var autoUpdate by mutableStateOf(prefs.getBoolean("autoUpdate", true))
-    val versions = mutableStateListOf<Int>()
-    var updateDownloaded by mutableStateOf(false)
     fun changeAutoUpdate(on: Boolean) { autoUpdate = on; prefs.edit().putBoolean("autoUpdate", on).apply(); if (on) checkUpdate(false) }
     private fun refreshVersions() { versions.clear(); versions.addAll(Versions.list(ctx)) }
 

@@ -73,6 +73,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Crash log: written on a crash, shown in the debug log at the next start.
+        val crash = java.io.File(filesDir, "crash.txt")
+        if (crash.exists()) { DebugLog.d("CRASH", "previous run crashed:\n" + crash.readText().take(4000)); crash.delete() }
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { th, e ->
+            runCatching { crash.writeText("RTTL ${BuildConfig.VERSION_NAME}\n" + android.util.Log.getStackTraceString(e)) }
+            prev?.uncaughtException(th, e)
+        }
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
