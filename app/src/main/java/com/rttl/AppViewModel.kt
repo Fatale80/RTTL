@@ -65,6 +65,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var speechDl by mutableStateOf<Int?>(null)      // download %, -1 = scheduled
     var speechNote by mutableStateOf<Txt?>(null)
     var testText by mutableStateOf<String?>(null)
+    var translateTest by mutableStateOf<String?>(null)
     val talking = mutableStateListOf<String>()
     val links = mutableStateListOf<Pair<String, Int>>()
     val s: Str get() = strings(lang)
@@ -321,6 +322,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         talking.clear()
         connect()
         if (permsOk && !micOn) toggleMic() // start listening straight away
+    }
+
+    /** Setup screen: translate sample sentences between all three languages. */
+    fun testTranslate() = viewModelScope.launch {
+        translateTest = "…"
+        val samples = mapOf(Lang.EN to "Good morning, how are you?", Lang.HU to "Jó reggelt, hogy vagy?", Lang.CS to "Dobré ráno, jak se máš?")
+        val out = Lang.entries.filter { it != lang }.joinToString("\n") { from ->
+            val r = runCatching { translator.translate(samples.getValue(from), from, lang) }
+                .getOrElse { e -> "⚠ " + (if (e is TimeoutCancellationException) "timeout" else e.message ?: e.javaClass.simpleName) }
+            "${from.code.uppercase()}→${lang.code.uppercase()}: $r"
+        }
+        translateTest = out
     }
 
     /** Setup screen: listen once and show what was recognised. */

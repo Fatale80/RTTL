@@ -301,6 +301,9 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
             CheckRow(s.location, vm.locOn, s.turnOn, steps[3].third)
             CheckRow(s.packs, vm.packsReady, s.install, { vm.downloadPacks() },
                 busy = vm.downloading, detail = vm.packStatus(s))
+            CheckRow(s.testTranslation, vm.translateTest?.let { !it.contains("⚠") && it != "…" }?.takeIf { vm.translateTest != "…" },
+                s.testSpeech, { vm.testTranslate() }, busy = vm.translateTest == "…",
+                detail = vm.translateTest?.takeIf { it != "…" })
             CheckRow(s.speech(vm.lang.label), vm.speechOk, s.install, {
                 if (!vm.installSpeech()) openSpeech()
             }, s.openSettings, openSpeech, busy = vm.speechDl != null,

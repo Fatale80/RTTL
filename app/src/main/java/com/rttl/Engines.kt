@@ -38,8 +38,10 @@ class TextTranslator {
                     .setSourceLanguage(from.mlkit).setTargetLanguage(to.mlkit).build()
             )
         }
-        t.downloadModelIfNeeded().await()
-        return t.translate(text).await()
+        return kotlinx.coroutines.withTimeout(30_000) {
+            t.downloadModelIfNeeded().await()
+            t.translate(text).await()
+        }
     }
 
     fun close() { cache.values.forEach { it.close() }; cache.clear() }
