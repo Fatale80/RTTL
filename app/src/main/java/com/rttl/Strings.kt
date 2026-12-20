@@ -131,6 +131,10 @@ interface Str {
     val you: String
     val hostBadge: String
     val participants: String
+    val readAloud: String
+    fun enrollSentence(n: Int): String
+    val deleteVoice: String
+    val reRecord: String
 }
 
 fun strings(lang: Lang): Str = when (lang) {
@@ -140,6 +144,10 @@ fun strings(lang: Lang): Str = when (lang) {
 }
 
 object En : Str {
+    override val readAloud = "Read this sentence aloud"
+    override fun enrollSentence(n: Int) = listOf("The quick brown fox jumps over the lazy dog near the river bank.", "I am recording my voice so this phone can recognise me.", "Today is a good day to talk with friends in different languages.").getOrElse(n - 1) { "" }
+    override val deleteVoice = "Delete my voice sample"
+    override val reRecord = "Record again"
     override val rejoin = "Rejoin"
     override val you = "you"
     override val hostBadge = "host"
@@ -277,6 +285,10 @@ object En : Str {
 }
 
 object Hu : Str {
+    override val readAloud = "Olvasd fel hangosan ezt a mondatot"
+    override fun enrollSentence(n: Int) = listOf("A gyors barna róka átugrik a lusta kutya fölött a folyóparton.", "Most felveszem a hangomat, hogy ez a telefon felismerjen engem.", "Ma jó nap van arra, hogy különböző nyelveken beszélgessünk a barátainkkal.").getOrElse(n - 1) { "" }
+    override val deleteVoice = "Hangmintám törlése"
+    override val reRecord = "Újra felvétel"
     override val rejoin = "Újracsatlakozás"
     override val you = "te"
     override val hostBadge = "gazda"
@@ -414,6 +426,10 @@ object Hu : Str {
 }
 
 object Cs : Str {
+    override val readAloud = "Přečtěte nahlas tuto větu"
+    override fun enrollSentence(n: Int) = listOf("Příliš žluťoučký kůň úpěl ďábelské ódy u řeky.", "Teď nahrávám svůj hlas, aby mě tento telefon poznal.", "Dnes je dobrý den na rozhovor s přáteli v různých jazycích.").getOrElse(n - 1) { "" }
+    override val deleteVoice = "Smazat můj hlasový vzorek"
+    override val reRecord = "Nahrát znovu"
     override val rejoin = "Znovu připojit"
     override val you = "vy"
     override val hostBadge = "hostitel"

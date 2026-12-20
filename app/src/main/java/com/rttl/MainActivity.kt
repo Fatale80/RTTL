@@ -337,6 +337,7 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
             ctx.go(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")),
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }))
+        if (vm.whisperReady) add(Triple("voicelock", vm.ownerEnrolled || vm.enrollStep != null, { vm.enrollVoice() }))
         if (vm.isSamsung) add(Triple("samsung", vm.samsungDone, { openSpeech() }))
     }
     val tried = remember { mutableStateListOf<String>() }
@@ -407,8 +408,22 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
                         Switch(checked = vm.voiceLock && vm.ownerEnrolled, enabled = vm.ownerEnrolled,
                             onCheckedChange = { vm.changeVoiceLock(it) })
                     }
-                    vm.enrollStep?.let { Text(s.enrollStepTxt(it), color = Accent, fontWeight = FontWeight.SemiBold) }
-                    FilledTonalButton(onClick = { vm.enrollVoice() }, enabled = vm.enrollStep == null) { Text(s.enrollBtn) }
+                    vm.enrollStep?.let { n ->
+                        Surface(shape = RoundedCornerShape(12.dp), color = Mine, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text("${s.readAloud} ($n/3)", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("“${s.enrollSentence(n)}”", fontSize = 19.sp, lineHeight = 25.sp, modifier = Modifier.padding(top = 6.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                                    LinearProgressIndicator(progress = { vm.micLevel }, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { vm.cancelEnroll() }) { Text(s.cancel) }
+                                }
+                            }
+                        }
+                    }
+                    if (vm.enrollStep == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { vm.enrollVoice() }) { Text(if (vm.ownerEnrolled) s.reRecord else s.enrollBtn) }
+                        if (vm.ownerEnrolled) OutlinedButton(onClick = { vm.deleteVoice() }) { Text(s.deleteVoice, fontSize = 13.sp) }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(s.autoLangLabel, Modifier.weight(1f), fontSize = 14.sp)
                         Switch(checked = vm.autoLang, onCheckedChange = { vm.changeAutoLang(it) })

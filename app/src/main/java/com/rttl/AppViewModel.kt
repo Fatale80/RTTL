@@ -486,6 +486,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun changeHandsFree(on: Boolean) { handsFree = on; capture.handsFree = on; prefs.edit().putBoolean("handsFree", on).apply() }
     fun changeAutoLang(on: Boolean) { autoLang = on; prefs.edit().putBoolean("autoLang", on).apply() }
+    fun deleteVoice() {
+        owner = null; ownerEnrolled = false; voiceLock = false; enrollStep = null
+        prefs.edit().remove("ownerVoice").putBoolean("voiceLock", false).apply()
+        DebugLog.d("VOICE", "owner voice sample deleted")
+    }
+    fun cancelEnroll() { enrollStep = null; enrollBuf.clear(); if (screen != Screen.SESSION) { capture.stop(); micOn = false } }
     fun changeVoiceLock(on: Boolean) { voiceLock = on; prefs.edit().putBoolean("voiceLock", on).apply() }
 
     private fun startListening() {
@@ -517,8 +523,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun enrollVoice() {
         if (!whisperReady) return
         enrollBuf.clear(); enrollStep = 1
-        capture.handsFree = true
-        if (!micOn) { micOn = true; startListening() }
+        speech.stop(); capture.handsFree = true
+        if (!capture.start()) { enrollStep = null; warning = { s -> s.micError("capture") }; return }
+        micOn = true
     }
 
     private val junk = Regex("""^[\p{Punct}\s…]*$""")
