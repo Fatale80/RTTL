@@ -131,7 +131,10 @@ fun SetupScreen(vm: AppViewModel, withPerms: (() -> Unit) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(vm.packStatus, Modifier.weight(1f),
                     color = if (vm.packsReady) Color(0xFF8BE9A8) else Color(0xFFFFB86B))
-                if (!vm.packsReady) TextButton(onClick = { vm.downloadPacks() }) { Text("Download") }
+                when {
+                    vm.downloading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                    !vm.packsReady -> TextButton(onClick = { vm.downloadPacks() }) { Text("Download") }
+                }
             }
         }
 

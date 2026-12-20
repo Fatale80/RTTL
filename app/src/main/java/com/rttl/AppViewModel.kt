@@ -11,7 +11,11 @@ import androidx.lifecycle.viewModelScope
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateRemoteModel
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import java.util.UUID
@@ -27,6 +31,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var isHost by mutableStateOf(false)
     var status by mutableStateOf("")
     var packsReady by mutableStateOf(false)
+    var downloading by mutableStateOf(false)
     var packStatus by mutableStateOf("Checking offline packs…")
     var micOn by mutableStateOf(false)
     var listening by mutableStateOf(false)
@@ -62,24 +67,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateName(n: String) { name = n.take(24); save() }
     private fun save() = prefs.edit().putString("name", name).putString("lang", lang.code).apply()
 
+    // English is built into ML Kit; only HU and CS packs are downloaded.
+    private val packLangs = Lang.entries.filter { it != Lang.EN }
+
     private fun checkPacks() = viewModelScope.launch {
         runCatching {
-            val have = RemoteModelManager.getInstance()
-                .getDownloadedModels(TranslateRemoteModel::class.java).await()
-                .map { it.language }.toSet()
-            packsReady = Lang.entries.all { it.mlkit in have }
+            val have = withTimeout(15_000) {
+                RemoteModelManager.getInstance()
+                    .getDownloadedModels(TranslateRemoteModel::class.java).await()
+                    .map { it.language }.toSet()
+            }
+            packsReady = packLangs.all { it.mlkit in have }
             packStatus = if (packsReady) "Offline packs ready" else "Offline packs not downloaded"
-        }.onFailure { packStatus = "Offline packs: ${it.message}" }
+        }.onFailure { packStatus = "Offline packs not downloaded" }
     }
 
-    fun downloadPacks() = viewModelScope.launch {
-        packStatus = "Downloading EN / HU / CS packs (~90 MB)…"
-        runCatching {
-            val mgr = RemoteModelManager.getInstance()
-            val cond = DownloadConditions.Builder().build()
-            Lang.entries.forEach { mgr.download(TranslateRemoteModel.Builder(it.mlkit).build(), cond).await() }
-        }.onSuccess { packsReady = true; packStatus = "Offline packs ready" }
-            .onFailure { packStatus = "Download failed: ${it.message}" }
+    fun downloadPacks() {
+        if (downloading) return
+        downloading = true
+        viewModelScope.launch {
+            try {
+                packLangs.forEachIndexed { i, l ->
+                    packStatus = "Downloading ${l.label} (${i + 1}/${packLangs.size}, ~30 MB)…"
+                    val client = Translation.getClient(
+                        TranslatorOptions.Builder()
+                            .setSourceLanguage(Lang.EN.mlkit).setTargetLanguage(l.mlkit).build()
+                    )
+                    try {
+                        withTimeout(240_000) {
+                            client.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
+                        }
+                    } finally { client.close() }
+                }
+                packsReady = true
+                packStatus = "Offline packs ready"
+            } catch (e: TimeoutCancellationException) {
+                packStatus = "Download timed out. Check internet and Google Play services, then retry."
+            } catch (e: Exception) {
+                packStatus = "Download failed: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
+            } finally {
+                downloading = false
+            }
+        }
     }
 
     fun host() {
