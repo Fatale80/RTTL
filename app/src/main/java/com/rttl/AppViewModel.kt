@@ -82,7 +82,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var lastPartialSent = 0L
 
     private val translator = TextTranslator()
-    private val voice = Voice(app) { voiceOk = voice.supports(lang) }
+    private val voice: Voice = Voice(app) { refreshVoice() }
     private val mesh = Mesh(app,
         onStatus = { status = it },
         onRoster = { roster.clear(); roster.addAll(it) },
@@ -97,6 +97,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     init { checkPacks(); refreshChecks() }
+
+    private fun refreshVoice() { voiceOk = voice.supports(lang) }
 
     // ---------- setup ----------
 
