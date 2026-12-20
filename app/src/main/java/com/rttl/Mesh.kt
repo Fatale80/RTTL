@@ -34,7 +34,8 @@ class Mesh(
     private val onLinks: (List<Pair<String, Int>>) -> Unit = {},
 ) {
     private val links = linkedMapOf<String, Int>()
-    private fun pushLinks() = onLinks(links.map { (id, q) -> (pendingNames[id] ?: "?") to q })
+    private var rosterLinks = listOf<Pair<String, Int>>() // other peers' links, sent by the host
+    private fun pushLinks() = onLinks(links.map { (id, q) -> (pendingNames[id] ?: "?") to q } + rosterLinks)
     private val client = Nearby.getConnectionsClient(context)
     private val strategy = Strategy.P2P_STAR
     private val service = "com.rttl.v1"
@@ -83,7 +84,7 @@ class Mesh(
 
     fun stop() {
         client.stopAdvertising(); client.stopDiscovery(); client.stopAllEndpoints()
-        connected.clear(); pendingNames.clear(); peerInfo.clear(); found.clear(); links.clear(); pushLinks()
+        connected.clear(); pendingNames.clear(); peerInfo.clear(); found.clear(); links.clear(); rosterLinks = emptyList(); pushLinks()
         scanning = false; host = false; rejoin = false; target = null
         onSessions(emptyList())
     }
@@ -122,8 +123,10 @@ class Mesh(
     private fun broadcastRoster() {
         if (!host) return
         val list = listOf("$me · ${myLang.code.uppercase()}") + peerInfo.values
+        val lk = JSONArray().put(-1)
+        peerInfo.keys.forEach { lk.put(links[it] ?: 0) }
         onRoster(list)
-        broadcast(JSONObject().put("type", "roster").put("list", JSONArray(list)))
+        broadcast(JSONObject().put("type", "roster").put("list", JSONArray(list)).put("links", lk))
     }
 
     private val discovery = object : EndpointDiscoveryCallback() {
@@ -175,6 +178,7 @@ class Mesh(
 
         override fun onBandwidthChanged(endpointId: String, info: BandwidthInfo) {
             links[endpointId] = info.quality; pushLinks()
+            if (host) broadcastRoster()
         }
 
         override fun onDisconnected(endpointId: String) {
@@ -201,7 +205,14 @@ class Mesh(
                 }
                 "roster" -> {
                     val a = j.optJSONArray("list") ?: JSONArray()
+                    val l = j.optJSONArray("links")
                     onRoster(List(a.length()) { a.optString(it) })
+                    rosterLinks = (0 until a.length()).mapNotNull { i ->
+                        val q = l?.optInt(i, -1) ?: -1
+                        val n = a.optString(i).substringBefore(" ·")
+                        if (q < 0 || n == me) null else n to q
+                    }
+                    pushLinks()
                 }
                 else -> {
                     onMessage(j)

@@ -90,7 +90,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val isSamsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
     var samsungDone by mutableStateOf(prefs.getBoolean("samsungDone", false))
     var autoSetup by mutableStateOf(false)
-    var chatView by mutableStateOf(false)
+    var chatView by mutableStateOf(true) // chat bubbles by default; captions optional
     var engineChoice by mutableStateOf(prefs.getInt("engine", -1))
     fun chooseEngine(e: Int) {
         engineChoice = e; prefs.edit().putInt("engine", e).apply()
@@ -200,7 +200,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun checkSpeech() {
         if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) {
-            speechOk = null; return
+            speechOk = if (prefs.getBoolean("speechOk_${lang.code}", false)) true else null; return
         }
         val r = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) }.getOrNull()
             ?: run { speechOk = null; return }
@@ -209,7 +209,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             override fun onSupportResult(support: RecognitionSupport) {
                 val has = { list: List<String> -> list.any { it.startsWith(l.code, ignoreCase = true) } }
                 when {
-                    has(support.installedOnDeviceLanguages) -> { speechOk = true; speechNote = null }
+                    has(support.installedOnDeviceLanguages) || prefs.getBoolean("speechOk_${l.code}", false) -> { speechOk = true; speechNote = null }
                     has(support.pendingOnDeviceLanguages) -> { speechOk = false; speechNote = { s -> s.speechScheduled } }
                     has(support.supportedOnDeviceLanguages) -> { speechOk = false; speechNote = null }
                     else -> { speechOk = null; speechNote = { s -> s.speechNotOnDevice } } // online Google is used
@@ -356,7 +356,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun local(text: String, final: Boolean) {
         if (screen != Screen.SESSION) { // speech test in Setup
             testText = text
-            if (final) { speech.stop(); micOn = false }
+            if (final) {
+                speech.stop(); micOn = false
+                prefs.edit().putBoolean("speechOk_${lang.code}", true).apply()
+                speechOk = true; speechNote = null
+            }
             return
         }
         val id = currentId ?: "$deviceId-${seq++}".also { currentId = it }
