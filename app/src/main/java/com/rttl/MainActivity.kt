@@ -306,6 +306,17 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
             }, s.openSettings, openSpeech, busy = vm.speechDl != null,
                 detail = vm.speechDl?.let { s.speechDownloading(it) } ?: vm.speechNote?.invoke(s)
                     ?: if (vm.speechOk == null) s.cantCheck else null)
+            Surface(shape = RoundedCornerShape(16.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(s.engineLabel, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        listOf(-1, 0, 1, 2).forEach { e ->
+                            FilterChip(selected = vm.engineChoice == e, onClick = { vm.chooseEngine(e) },
+                                label = { Text(s.engineName(e)) })
+                        }
+                    }
+                }
+            }
             CheckRow(s.testSpeech + " · " + vm.lang.label, if (vm.testText.isNullOrBlank()) null else true,
                 s.testSpeech, { vm.testSpeech() }, busy = vm.micOn,
                 detail = vm.testText?.takeIf { it.isNotBlank() }?.let { "“$it”" }

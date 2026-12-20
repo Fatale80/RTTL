@@ -95,6 +95,8 @@ interface Str {
     val speechScheduled: String
     val speechNotOnDevice: String
     fun link(q: Int): String
+    val engineLabel: String
+    fun engineName(e: Int): String
 }
 
 fun strings(lang: Lang): Str = when (lang) {
@@ -104,6 +106,8 @@ fun strings(lang: Lang): Str = when (lang) {
 }
 
 object En : Str {
+    override val engineLabel = "Speech engine (if your language isn't recognised, try another)"
+    override fun engineName(e: Int) = when (e) { 0 -> "Phone"; 1 -> "Google"; 2 -> "System"; else -> "Auto" }
     override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (slow)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "connecting…" }
     override val testSpeech = "Test"
     override val testHint = "Tap Test and say a sentence"
@@ -205,6 +209,8 @@ object En : Str {
 }
 
 object Hu : Str {
+    override val engineLabel = "Beszédfelismerő (ha nem ismeri fel a nyelved, próbálj másikat)"
+    override fun engineName(e: Int) = when (e) { 0 -> "Telefon"; 1 -> "Google"; 2 -> "Rendszer"; else -> "Auto" }
     override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (lassú)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "kapcsolódás…" }
     override val testSpeech = "Teszt"
     override val testHint = "Koppints a Tesztre és mondj egy mondatot"
@@ -306,6 +312,8 @@ object Hu : Str {
 }
 
 object Cs : Str {
+    override val engineLabel = "Rozpoznávání řeči (pokud nerozpozná váš jazyk, zkuste jiné)"
+    override fun engineName(e: Int) = when (e) { 0 -> "Telefon"; 1 -> "Google"; 2 -> "Systém"; else -> "Auto" }
     override fun link(q: Int) = when (q) { 1 -> "Bluetooth LE (pomalé)"; 2 -> "Bluetooth"; 3 -> "Wi-Fi (Direct/hotspot/LAN)"; else -> "připojování…" }
     override val testSpeech = "Test"
     override val testHint = "Klepněte na Test a řekněte větu"

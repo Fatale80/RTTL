@@ -118,8 +118,12 @@ class Speech(
             ?.serviceInfo?.let { ComponentName(it.packageName, it.name) }
     }
 
-    fun start(l: Lang) {
-        lang = l; active = true; paused = false; mode = 0; failures = 0
+    /** forced: -1 = auto (fallback chain), 0 = phone on-device, 1 = Google, 2 = system default. */
+    private var forced = -1
+
+    fun start(l: Lang, engine: Int = -1) {
+        forced = engine
+        lang = l; active = true; paused = false; mode = if (engine >= 0) engine else 0; failures = 0; silentFails = 0
         recreate(); listen()
     }
 
@@ -164,6 +168,7 @@ class Speech(
 
     private fun nextEngine() {
         failures = 0
+        if (forced >= 0) { onProblem { s -> s.installSpeech(lang.label) }; recreate(); again(3000); return }
         if (mode < 2) { mode++; recreate(); again(300) }
         else { onProblem { s -> s.installSpeech(lang.label) }; mode = 0; recreate(); again(4000) }
     }
@@ -185,7 +190,11 @@ class Speech(
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) { onListening(true); onDebug("ready") }
         override fun onBeginningOfSpeech() { heard = true; onSpeaking(true); onDebug("hearing…") }
-        override fun onRmsChanged(rmsdB: Float) { onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
+        override fun onRmsChanged(rmsdB: Float) {
+            val lv = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+            if (lv > 0.5f) heard = true
+            onLevel(lv)
+        }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() { onSpeaking(false) }
         override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -208,7 +217,7 @@ class Speech(
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                     // Speech was heard but never recognised: this engine can't do the language.
-                    if (heard && ++silentFails >= 3) { silentFails = 0; nextEngine() } else again(100)
+                    if (heard && ++silentFails >= 3) { silentFails = 0; nextEngine() } else again(if (heard) 150 else 400)
                 }
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> onProblem { it.micDenied }
                 // 12/13 = language not supported / not downloaded (API 31+), network = needs online
@@ -217,6 +226,8 @@ class Speech(
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT, 11 -> {
                     if (++failures >= 4) nextEngine() else { recreate(); again(400) }
                 }
+                // 10 = too many requests: the engine is throttling us, back off then switch.
+                10 -> if (++failures >= 2) nextEngine() else again(2500)
                 else -> if (++failures >= 6) nextEngine() else again(300)
             }
         }

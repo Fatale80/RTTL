@@ -91,6 +91,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var samsungDone by mutableStateOf(prefs.getBoolean("samsungDone", false))
     var autoSetup by mutableStateOf(false)
     var chatView by mutableStateOf(false)
+    var engineChoice by mutableStateOf(prefs.getInt("engine", -1))
+    fun chooseEngine(e: Int) {
+        engineChoice = e; prefs.edit().putInt("engine", e).apply()
+        if (micOn) { speech.stop(); speech.start(lang, e) }
+    }
     var checkTick by mutableStateOf(0)
     fun markSamsungDone() { samsungDone = true; prefs.edit().putBoolean("samsungDone", true).apply() }
     val essentialsOk get() = permsOk && btOn && wifiOn && locOn
@@ -321,7 +326,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Setup screen: listen once and show what was recognised. */
     fun testSpeech() {
         testText = ""
-        if (!micOn) { micOn = true; speech.start(lang) }
+        if (!micOn) { micOn = true; speech.start(lang, engineChoice) }
         viewModelScope.launch { delay(12_000); if (screen != Screen.SESSION && micOn) { speech.stop(); micOn = false } }
     }
 
@@ -340,7 +345,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleMic() {
         micOn = !micOn
-        if (micOn) speech.start(lang) else speech.stop()
+        if (micOn) speech.start(lang, engineChoice) else speech.stop()
     }
 
     fun toggleVoice() {
