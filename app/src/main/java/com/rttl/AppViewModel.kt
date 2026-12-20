@@ -328,11 +328,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun testTranslate() = viewModelScope.launch {
         translateTest = "…"
         val samples = mapOf(Lang.EN to "Good morning, how are you?", Lang.HU to "Jó reggelt, hogy vagy?", Lang.CS to "Dobré ráno, jak se máš?")
-        val out = Lang.entries.filter { it != lang }.joinToString("\n") { from ->
-            val r = runCatching { translator.translate(samples.getValue(from), from, lang) }
-                .getOrElse { e -> "⚠ " + (if (e is TimeoutCancellationException) "timeout" else e.message ?: e.javaClass.simpleName) }
-            "${from.code.uppercase()}→${lang.code.uppercase()}: $r"
+        val lines = mutableListOf<String>()
+        for (from in Lang.entries.filter { it != lang }) {
+            val r = try { translator.translate(samples.getValue(from), from, lang) }
+                catch (e: TimeoutCancellationException) { "⚠ timeout" }
+                catch (e: Exception) { "⚠ " + (e.message ?: e.javaClass.simpleName) }
+            lines += "${from.code.uppercase()}→${lang.code.uppercase()}: $r"
         }
+        val out = lines.joinToString("\n")
         translateTest = out
     }
 
