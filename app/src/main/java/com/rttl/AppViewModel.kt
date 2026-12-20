@@ -95,8 +95,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var avatar by mutableStateOf(prefs.getString("avatar", null) ?: AVATARS.first())
     val who: String get() = "$avatar $name"
     fun chooseAvatar(a: String) { avatar = a; prefs.edit().putString("avatar", a).apply() }
-    var btOnly by mutableStateOf(prefs.getBoolean("btOnly", false))
-    fun changeBtOnly(on: Boolean) { btOnly = on; mesh.btOnly = on; prefs.edit().putBoolean("btOnly", on).apply(); refreshChecks() }
+    var btOnly by mutableStateOf(prefs.getBoolean("keepWifi", true)) // default: never drop internet Wi-Fi
+    fun changeBtOnly(on: Boolean) { btOnly = on; mesh.btOnly = on; prefs.edit().putBoolean("keepWifi", on).apply(); refreshChecks() }
     fun markSpeechOk() { prefs.edit().putBoolean("speechOk_${lang.code}", true).apply(); speechOk = true; speechNote = null }
     var showPinJoin by mutableStateOf(false)
     private var pendingJoin: Pair<String, String>? = null

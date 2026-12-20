@@ -245,8 +245,10 @@ class Speech(
                 }
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> onProblem { it.micDenied }
                 // 12/13 = language not supported / not downloaded (API 31+), network = needs online
-                12, 13, SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-                SpeechRecognizer.ERROR_SERVER -> nextEngine()
+                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
+                    onProblem { s -> s.needsInternet(lang.label) }; nextEngine()
+                }
+                12, 13, SpeechRecognizer.ERROR_SERVER -> nextEngine()
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT, 11 -> {
                     if (++failures >= 4) nextEngine() else { recreate(); again(400) }
                 }
