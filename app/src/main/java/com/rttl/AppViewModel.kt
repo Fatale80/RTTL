@@ -113,7 +113,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val translator = TextTranslator()
     private val voice: Voice = Voice(app) { refreshVoice() }
     private val mesh = Mesh(app,
-        onStatus = { status = it },
+        onStatusRaw = { status = it },
         onRoster = { roster.clear(); roster.addAll(it) },
         onMessage = ::onRemote,
         onSessions = { sessions.clear(); sessions.addAll(it) },
