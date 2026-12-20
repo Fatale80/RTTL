@@ -79,6 +79,11 @@ interface Str {
     val allowInstall: String
     fun version(v: String): String
     fun downloadingUpdate(p: Int): String
+    fun speakingNow(names: String): String
+    fun listeningVia(engine: String): String
+    val micOffHint: String
+    val typeMessage: String
+    val send: String
 }
 
 fun strings(lang: Lang): Str = when (lang) {
@@ -88,6 +93,11 @@ fun strings(lang: Lang): Str = when (lang) {
 }
 
 object En : Str {
+    override fun speakingNow(names: String) = "$names speaking…"
+    override fun listeningVia(engine: String) = "Listening · $engine"
+    override val micOffHint = "Mic off · tap to talk"
+    override val typeMessage = "Type a message"
+    override val send = "Send"
     override fun updateAvailable(build: Int) = "Update available (build $build)"
     override val installUpdate = "Update"
     override val checkUpdates = "Check for updates"
@@ -173,6 +183,11 @@ object En : Str {
 }
 
 object Hu : Str {
+    override fun speakingNow(names: String) = "$names beszél…"
+    override fun listeningVia(engine: String) = "Figyel · $engine"
+    override val micOffHint = "Mikrofon ki · koppints a beszédhez"
+    override val typeMessage = "Írj üzenetet"
+    override val send = "Küldés"
     override fun updateAvailable(build: Int) = "Frissítés érhető el ($build. build)"
     override val installUpdate = "Frissítés"
     override val checkUpdates = "Frissítések keresése"
@@ -258,6 +273,11 @@ object Hu : Str {
 }
 
 object Cs : Str {
+    override fun speakingNow(names: String) = "$names mluví…"
+    override fun listeningVia(engine: String) = "Poslouchám · $engine"
+    override val micOffHint = "Mikrofon vypnut · klepněte a mluvte"
+    override val typeMessage = "Napište zprávu"
+    override val send = "Odeslat"
     override fun updateAvailable(build: Int) = "K dispozici je aktualizace (sestavení $build)"
     override val installUpdate = "Aktualizovat"
     override val checkUpdates = "Zkontrolovat aktualizace"

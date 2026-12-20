@@ -1,12 +1,14 @@
 package com.rttl
 
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
+import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
@@ -83,8 +85,9 @@ class Voice(context: Context, private val onReady: () -> Unit = {}) {
 }
 
 /**
- * Continuous speech recognition. Prefers the on-device recognizer, falls back
- * to the default service with PREFER_OFFLINE. Restarts itself after each phrase.
+ * Continuous speech recognition with automatic engine fallback:
+ * 1. phone's on-device recognizer, 2. Google's recognition service, 3. default service.
+ * Reports mic level, speaking activity and which engine is in use.
  */
 class Speech(
     private val context: Context,
@@ -92,16 +95,28 @@ class Speech(
     private val onFinal: (String) -> Unit,
     private val onListening: (Boolean) -> Unit,
     private val onProblem: (Txt) -> Unit,
+    private val onLevel: (Float) -> Unit = {},
+    private val onSpeaking: (Boolean) -> Unit = {},
+    private val onEngine: (String) -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var rec: SpeechRecognizer? = null
     private var active = false
     private var paused = false
-    private var useOnDevice = true
+    private var mode = 0
+    private var failures = 0
     private var lang = Lang.EN
 
+    private val googleService: ComponentName? by lazy {
+        val svcs = context.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
+        val prefs = listOf("com.google.android.tts", "com.google.android.googlequicksearchbox")
+        (prefs.firstNotNullOfOrNull { p -> svcs.firstOrNull { it.serviceInfo.packageName == p } }
+            ?: svcs.firstOrNull { it.serviceInfo.packageName.startsWith("com.google") })
+            ?.serviceInfo?.let { ComponentName(it.packageName, it.name) }
+    }
+
     fun start(l: Lang) {
-        lang = l; active = true; paused = false; useOnDevice = true
+        lang = l; active = true; paused = false; mode = 0; failures = 0
         recreate(); listen()
     }
 
@@ -109,7 +124,7 @@ class Speech(
         active = false
         main.removeCallbacksAndMessages(null)
         rec?.cancel()
-        onListening(false)
+        onListening(false); onSpeaking(false); onLevel(0f)
     }
 
     fun pause() {
@@ -117,7 +132,7 @@ class Speech(
         paused = true
         main.removeCallbacksAndMessages(null)
         rec?.cancel()
-        onListening(false)
+        onListening(false); onSpeaking(false); onLevel(0f)
     }
 
     fun resume() {
@@ -127,24 +142,33 @@ class Speech(
     fun destroy() { stop(); rec?.destroy(); rec = null }
 
     private fun recreate() {
-        rec?.destroy()
-        val onDevice = useOnDevice && Build.VERSION.SDK_INT >= 31 &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        rec = if (onDevice) {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        } else {
-            useOnDevice = false
-            SpeechRecognizer.createSpeechRecognizer(context)
+        rec?.destroy(); rec = null
+        while (rec == null && mode <= 2) {
+            rec = when (mode) {
+                0 -> if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
+                    runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }.getOrNull() else null
+                1 -> googleService?.let { c -> runCatching { SpeechRecognizer.createSpeechRecognizer(context, c) }.getOrNull() }
+                else -> if (SpeechRecognizer.isRecognitionAvailable(context))
+                    runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull() else null
+            }
+            if (rec == null) mode++
         }
-        rec?.setRecognitionListener(listener)
+        val r = rec
+        if (r == null) { onProblem { it.noRecognizer }; onEngine("—"); return }
+        onEngine(when (mode) { 0 -> "on-device"; 1 -> "Google"; else -> "system" })
+        r.setRecognitionListener(listener)
+    }
+
+    private fun nextEngine() {
+        failures = 0
+        if (mode < 2) { mode++; recreate(); again(300) }
+        else { onProblem { s -> s.installSpeech(lang.label) }; mode = 0; recreate(); again(4000) }
     }
 
     private fun listen() {
         if (!active || paused) return
-        if (!useOnDevice && !SpeechRecognizer.isRecognitionAvailable(context)) {
-            onProblem { it.noRecognizer }; return
-        }
-        runCatching { rec?.startListening(speechIntent(lang)) }
+        val r = rec ?: return
+        runCatching { r.startListening(speechIntent(lang)) }
             .onFailure { e -> onProblem { it.micError(e.message ?: "") }; again(1000) }
     }
 
@@ -157,10 +181,10 @@ class Speech(
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) { onListening(true) }
-        override fun onBeginningOfSpeech() {}
-        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onBeginningOfSpeech() { onSpeaking(true) }
+        override fun onRmsChanged(rmsdB: Float) { onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
         override fun onBufferReceived(buffer: ByteArray?) {}
-        override fun onEndOfSpeech() {}
+        override fun onEndOfSpeech() { onSpeaking(false) }
         override fun onEvent(eventType: Int, params: Bundle?) {}
 
         override fun onPartialResults(partialResults: Bundle?) {
@@ -168,28 +192,25 @@ class Speech(
         }
 
         override fun onResults(results: Bundle?) {
+            failures = 0
+            onSpeaking(false)
             first(results)?.takeIf { it.isNotBlank() }?.let(onFinal)
             again()
         }
 
         override fun onError(error: Int) {
+            onSpeaking(false); onLevel(0f)
             if (!active || paused) return
             when (error) {
-                // 12 = language not supported, 13 = language unavailable (API 31+)
-                12, 13 -> if (useOnDevice) {
-                    useOnDevice = false; recreate(); again()
-                } else {
-                    onProblem { s -> s.installSpeech(lang.label) }; again(3000)
-                }
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                    onProblem { it.micDenied }
-                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
-                    onProblem { s -> s.installSpeech(lang.label) }; again(2000)
-                }
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> again(100)
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> onProblem { it.micDenied }
+                // 12/13 = language not supported / not downloaded (API 31+), network = needs online
+                12, 13, SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                SpeechRecognizer.ERROR_SERVER -> nextEngine()
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT, 11 -> {
-                    recreate(); again(400)
+                    if (++failures >= 4) nextEngine() else { recreate(); again(400) }
                 }
-                else -> again(200)
+                else -> if (++failures >= 6) nextEngine() else again(300)
             }
         }
     }

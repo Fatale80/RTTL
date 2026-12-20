@@ -59,6 +59,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var listening by mutableStateOf(false)
     var voiceOn by mutableStateOf(true)
     var warning by mutableStateOf<Txt?>(null)
+    var micLevel by mutableStateOf(0f)
+    var engine by mutableStateOf("")
+    val talking = mutableStateListOf<String>()
     val s: Str get() = strings(lang)
     val messages = mutableStateListOf<Msg>()
     val roster = mutableStateListOf<String>()
@@ -100,6 +103,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onFinal = { local(it, final = true) },
         onListening = { listening = it },
         onProblem = { warning = it },
+        onLevel = { micLevel = it },
+        onSpeaking = { sp -> mesh.broadcast(JSONObject().put("type", "act").put("name", name).put("on", sp)) },
+        onEngine = { engine = it },
     )
 
     init { checkPacks(); refreshChecks(); checkUpdate(manual = false) }
@@ -203,8 +209,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             .setSourceLanguage(Lang.EN.mlkit).setTargetLanguage(l.mlkit).build()
                     )
                     try {
-                        withTimeout(240_000) {
-                            client.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
+                        withTimeout(180_000) {
+                            // Some phones never complete the task although the model is in place: poll too.
+                            val task = client.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                            val model = TranslateRemoteModel.Builder(l.mlkit).build()
+                            val mgr = RemoteModelManager.getInstance()
+                            while (!task.isComplete) {
+                                if (runCatching { mgr.isModelDownloaded(model).await() }.getOrDefault(false)) break
+                                delay(2000)
+                            }
+                            if (task.isComplete && !task.isSuccessful) throw task.exception ?: Exception("download failed")
                         }
                     } finally { client.close() }
                 }
@@ -241,8 +255,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         messages.clear(); roster.clear(); warning = null; status = null
         if (!voice.supports(lang)) warning = { s -> s.noVoice(lang.label) }
         screen = Screen.SESSION
+        talking.clear()
         connect()
+        if (permsOk && !micOn) toggleMic() // start listening straight away
     }
+
+    fun sendText(text: String) { if (text.isNotBlank()) { currentId = null; local(text.trim(), final = true) } }
 
     fun leave() {
         speech.stop(); voice.stop(); mesh.stop()
@@ -275,7 +293,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun onRemote(j: JSONObject) {
+        if (j.optString("type") == "act") {
+            val n = j.optString("name")
+            if (j.optBoolean("on")) { if (n !in talking) talking.add(n) } else talking.remove(n)
+            return
+        }
         if (j.optString("type") != "msg") return
+        if (j.optBoolean("final")) talking.remove(j.optString("name"))
         val id = j.optString("id")
         val from = Lang.of(j.optString("lang"))
         val text = j.optString("text")

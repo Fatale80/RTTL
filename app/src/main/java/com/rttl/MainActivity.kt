@@ -34,7 +34,9 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
@@ -386,6 +388,23 @@ fun SessionScreen(vm: AppViewModel) {
             ) { items(vm.messages, key = { it.id }) { Bubble(it, vm.lang) } }
         }
 
+        if (vm.talking.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(16.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Good)
+                Spacer(Modifier.width(8.dp))
+                Text(s.speakingNow(vm.talking.joinToString(", ")), color = Good, fontSize = 14.sp)
+            }
+        }
+
+        var typing by remember { mutableStateOf(false) }
+        var draft by remember { mutableStateOf("") }
+        if (typing) {
+            Row(Modifier.fillMaxWidth().padding(12.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), placeholder = { Text(s.typeMessage) }, singleLine = true)
+                IconButton(onClick = { vm.sendText(draft); draft = "" }) { Icon(Icons.AutoMirrored.Filled.Send, s.send, tint = Accent) }
+            }
+        }
+
         val note = vm.warning ?: if (vm.roster.isNotEmpty()) vm.status else null
         note?.let {
             Text(it(s), Modifier.fillMaxWidth().background(Color(0xFF3A2A12)).padding(10.dp),
@@ -407,6 +426,9 @@ fun SessionScreen(vm: AppViewModel) {
                 when { !vm.micOn -> Color(0xFF2A2F3B); vm.listening -> Color(0xFFE5484D); else -> Color(0xFF8A3A3D) },
                 label = "mic",
             )
+            val ring = 84.dp + (vm.micLevel * 28).dp
+            Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(ring).clip(CircleShape).background(micColor.copy(alpha = 0.35f)))
             Box(
                 Modifier.size(84.dp).clip(CircleShape).background(micColor),
                 contentAlignment = Alignment.Center,
@@ -416,9 +438,16 @@ fun SessionScreen(vm: AppViewModel) {
                         Modifier.size(38.dp), tint = Color.White)
                 }
             }
-            Text(vm.lang.code.uppercase(), Modifier.width(56.dp), fontSize = 18.sp,
-                fontWeight = FontWeight.Bold, color = Muted)
+            }
+            IconButton(onClick = { typing = !typing }, Modifier.size(56.dp)) {
+                Icon(Icons.Filled.Keyboard, s.typeMessage, tint = if (typing) Accent else Color(0xFF6E7687))
+            }
         }
+        Text(
+            if (vm.micOn) s.listeningVia(vm.engine) + " · " + vm.lang.code.uppercase() else s.micOffHint,
+            Modifier.fillMaxWidth().padding(bottom = 10.dp), color = Muted, fontSize = 12.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 
