@@ -148,8 +148,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun joinQr(): String = "rttl://join?h=" + android.net.Uri.encode(who) + "&p=" + pin
     var engineChoice by mutableStateOf(prefs.getInt("engine", -1))
+    /** Engine or model changed: the old test result no longer applies. */
+    fun resetSpeechTest() {
+        testText = null; testEngine = ""
+        prefs.edit().apply { Lang.entries.forEach { remove("speechOk_${it.code}") } }.apply()
+        speechOk = null
+        refreshChecks()
+    }
+    var testEngine by mutableStateOf("")
+
     fun chooseEngine(e: Int) {
         engineChoice = e; prefs.edit().putInt("engine", e).apply()
+        resetSpeechTest()
         if (micOn) { stopListening(); startListening() }
     }
     var checkTick by mutableStateOf(0)
@@ -443,6 +453,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseModel(k: String) {
         asrKind = k; prefs.edit().putString("asrModel", k).apply()
         whisperReady = ModelStore.has(ctx, modelItems(k))
+        resetSpeechTest()
     }
     fun modelInstalled(k: String) = ModelStore.has(ctx, modelItems(k))
     var modelDl by mutableStateOf<Int?>(null)
@@ -576,7 +587,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         mainH.post {
             if (!inSession) {
                 if (!bad) {
-                    testText = text
+                    testText = text; testEngine = if (asrKind == "parakeet") "Parakeet" else "Whisper"
                     prefs.edit().putBoolean("speechOk_${myLang.code}", true).apply(); speechOk = true
                     if (screen != Screen.SESSION) { capture.stop(); micOn = false }
                 }
@@ -631,7 +642,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun local(text: String, final: Boolean) {
         if (screen != Screen.SESSION) { // speech test in Setup
-            testText = text
+            testText = text; testEngine = engine
             if (final) {
                 speech.stop(); micOn = false
                 prefs.edit().putBoolean("speechOk_${lang.code}", true).apply()

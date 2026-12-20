@@ -378,7 +378,7 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
             CheckRow(s.packs, vm.packsReady, s.install, { vm.downloadPacks() },
                 busy = vm.downloading, detail = vm.packStatus(s))
             CheckRow(s.testTranslation, vm.translateTest?.let { !it.contains("⚠") && it != "…" }?.takeIf { vm.translateTest != "…" },
-                s.testSpeech, { vm.testTranslate() }, busy = vm.translateTest == "…",
+                s.testSpeech, { vm.testTranslate() }, s.testSpeech, { vm.testTranslate() }, busy = vm.translateTest == "…",
                 detail = vm.translateTest?.takeIf { it != "…" })
             CheckRow(s.speech(vm.lang.label), vm.speechOk, s.install, {
                 if (!vm.installSpeech()) openSpeech()
@@ -444,9 +444,10 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
                     }
                 }
             }
-            CheckRow(s.testSpeech + " · " + vm.lang.label, if (vm.testText.isNullOrBlank()) null else true,
-                s.testSpeech, { vm.testSpeech() }, busy = vm.micOn,
-                detail = vm.testText?.takeIf { it.isNotBlank() }?.let { "“$it”" }
+            CheckRow(s.testSpeech + " · " + vm.lang.label + " · " + s.engineName(vm.engineChoice),
+                if (vm.testText.isNullOrBlank()) null else true,
+                s.testSpeech, { vm.testSpeech() }, s.resetTest, { vm.resetSpeechTest() }, busy = vm.micOn,
+                detail = vm.testText?.takeIf { it.isNotBlank() }?.let { "${vm.testEngine}: “$it”" }
                     ?: if (vm.micOn) vm.engine + " · " + vm.speechDebug else s.testHint)
             CheckRow(s.voiceItem(vm.lang.label), vm.voiceOk, s.install, steps[6].third)
             CheckRow(s.battery, vm.batteryOk, s.allow, steps[7].third)
