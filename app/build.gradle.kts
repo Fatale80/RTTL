@@ -15,6 +15,7 @@ android {
         val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionCode = run
         versionName = "0.2.$run"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     val ksFile = rootProject.file("release.keystore")
