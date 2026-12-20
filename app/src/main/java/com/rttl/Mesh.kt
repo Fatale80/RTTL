@@ -83,6 +83,12 @@ class Mesh(
         onSessions(emptyList())
     }
 
+    fun restartScan(name: String, lang: Lang) {
+        if (host || connected.isNotEmpty()) return
+        stopScan(); found.clear(); onSessions(emptyList())
+        scan(name, lang)
+    }
+
     private fun stopScan() { client.stopDiscovery(); scanning = false }
 
     private fun request(id: String) {

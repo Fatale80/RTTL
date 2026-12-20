@@ -34,6 +34,9 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Keyboard
@@ -192,7 +195,10 @@ fun HomeScreen(vm: AppViewModel, askPerms: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(16.dp),
         ) { Text(s.host, fontSize = 18.sp) }
 
-        Text(s.nearby, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(s.nearby, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (vm.essentialsOk) IconButton(onClick = { vm.rescan() }) { Icon(Icons.Filled.Refresh, s.searching, tint = Accent) }
+        }
         if (!vm.essentialsOk) {
             Text(s.needSetup, color = Warn)
         } else if (vm.sessions.isEmpty()) {
@@ -407,11 +413,17 @@ fun SessionScreen(vm: AppViewModel) {
                 Text(vm.roster.joinToString("   ").ifEmpty { vm.status?.invoke(s) ?: "" },
                     color = Muted, fontSize = 13.sp, maxLines = 2)
             }
+            val group = vm.roster.size > 2
+            if (!group) IconButton(onClick = { vm.chatView = !vm.chatView }) {
+                Icon(if (vm.chatView) Icons.Filled.Subtitles else Icons.Filled.Forum, null, tint = Muted)
+            }
             IconButton(onClick = { vm.leave() }) { Icon(Icons.Filled.Close, s.leave) }
         }
         HorizontalDivider(color = Color(0xFF232733))
 
-        Box(Modifier.weight(1f)) {
+        // 2 people: big captions (toggle to chat). 3+ people: always chat with names.
+        if (vm.roster.size <= 2 && !vm.chatView) Box(Modifier.weight(1f)) { Captions(vm, s) }
+        else Box(Modifier.weight(1f)) {
             if (vm.messages.isEmpty()) {
                 Text(s.empty, Modifier.align(Alignment.Center).padding(32.dp),
                     color = Color(0xFF6E7687), fontSize = 16.sp)
@@ -485,6 +497,38 @@ fun SessionScreen(vm: AppViewModel) {
     }
 }
 
+private fun nameColor(n: String) = NameColors[(n.hashCode() and 0x7fffffff) % NameColors.size]
+
+@Composable
+fun Captions(vm: AppViewModel, s: Str) {
+    val other = vm.messages.lastOrNull { !it.mine }
+    val mine = vm.messages.lastOrNull { it.mine }
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+            if (other == null) {
+                Text(s.empty, color = Color(0xFF6E7687), fontSize = 18.sp)
+            } else {
+                val needs = other.lang != vm.lang
+                val pending = !other.final || (needs && other.translated == null)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("${other.from} · ${other.lang.code.uppercase()}", color = nameColor(other.from), fontSize = 14.sp)
+                    Text(if (needs) other.translated ?: other.original else other.original,
+                        fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (pending) Color(0xFF8A92A3) else Color(0xFFEDEFF4),
+                        modifier = Modifier.padding(top = 6.dp))
+                    if (needs && other.translated != null)
+                        Text(other.original, color = Color(0xFF7D8596), fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        }
+        mine?.let {
+            HorizontalDivider(color = Color(0xFF232733))
+            Text(it.original, color = if (it.final) Accent else Muted, fontSize = 18.sp,
+                modifier = Modifier.padding(top = 12.dp), maxLines = 3)
+        }
+    }
+}
+
 @Composable
 fun Bubble(m: Msg, my: Lang) {
     val needsTranslation = !m.mine && m.lang != my
@@ -495,7 +539,7 @@ fun Bubble(m: Msg, my: Lang) {
         horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start,
     ) {
         Text("${m.from} · ${m.lang.code.uppercase()}", fontSize = 12.sp,
-            color = NameColors[(m.from.hashCode() and 0x7fffffff) % NameColors.size])
+            color = nameColor(m.from))
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = if (m.mine) Mine else MaterialTheme.colorScheme.surfaceVariant,

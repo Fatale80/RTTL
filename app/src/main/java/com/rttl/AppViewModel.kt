@@ -85,6 +85,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val isSamsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
     var samsungDone by mutableStateOf(prefs.getBoolean("samsungDone", false))
     var autoSetup by mutableStateOf(false)
+    var chatView by mutableStateOf(false)
     var checkTick by mutableStateOf(0)
     fun markSamsungDone() { samsungDone = true; prefs.edit().putBoolean("samsungDone", true).apply() }
     val essentialsOk get() = permsOk && btOn && wifiOn && locOn
@@ -118,6 +119,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         checkPacks(); refreshChecks(); checkUpdate(manual = false)
+        viewModelScope.launch {
+            while (true) {
+                delay(20_000)
+                // Conversations are never saved; drop anything older than 24 h.
+                val cutoff = System.currentTimeMillis() - 24 * 3600_000L
+                messages.removeAll { it.time < cutoff }
+                // Restart discovery if nothing found yet (some phones miss the first scan).
+                if (screen == Screen.HOME && essentialsOk && sessions.isEmpty()) mesh.restartScan(name, lang)
+            }
+        }
         // First launch: open Setup and run it automatically.
         if (!prefs.getBoolean("setupShown", false)) {
             prefs.edit().putBoolean("setupShown", true).apply()
@@ -281,8 +292,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun sendText(text: String) { if (text.isNotBlank()) { currentId = null; local(text.trim(), final = true) } }
 
+    fun rescan() { status = null; mesh.restartScan(name, lang) }
+
     fun leave() {
         speech.stop(); voice.stop(); mesh.stop()
+        messages.clear(); talking.clear()
         micOn = false; status = null
         open(Screen.HOME)
     }
@@ -351,6 +365,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        messages.clear()
         mesh.stop(); speech.destroy(); voice.shutdown(); translator.close()
     }
 }

@@ -23,6 +23,7 @@ data class Msg(
     val translated: String?,
     val final: Boolean,
     val mine: Boolean,
+    val time: Long = System.currentTimeMillis(),
 )
 
 enum class Screen { HOME, CHECKS, SHARE, SESSION }
