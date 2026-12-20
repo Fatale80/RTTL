@@ -359,7 +359,8 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
             Surface(shape = RoundedCornerShape(16.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp)) {
                     Text(s.engineLabel, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                         listOf(-1, 0, 1, 2).forEach { e ->
                             FilterChip(selected = vm.engineChoice == e, onClick = { vm.chooseEngine(e) },
                                 label = { Text(s.engineName(e)) })

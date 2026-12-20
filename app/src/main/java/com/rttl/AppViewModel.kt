@@ -375,11 +375,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         translateTest = "…"
         val samples = mapOf(Lang.EN to "Good morning, how are you?", Lang.HU to "Jó reggelt, hogy vagy?", Lang.CS to "Dobré ráno, jak se máš?")
         val lines = mutableListOf<String>()
-        for (from in Lang.entries.filter { it != lang }) {
-            val r = try { translator.translate(samples.getValue(from), from, lang) }
+        // Both directions: what you send to others, and what others send to you.
+        val pairs = Lang.entries.filter { it != lang }.flatMap { o -> listOf(lang to o, o to lang) }
+        for ((from, to) in pairs) {
+            val r = try { translator.translate(samples.getValue(from), from, to) }
                 catch (e: TimeoutCancellationException) { "⚠ timeout" }
                 catch (e: Exception) { "⚠ " + (e.message ?: e.javaClass.simpleName) }
-            lines += "${from.code.uppercase()}→${lang.code.uppercase()}: $r"
+            lines += "${from.code.uppercase()}→${to.code.uppercase()}: $r"
         }
         val out = lines.joinToString("\n")
         translateTest = out
