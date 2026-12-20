@@ -38,9 +38,17 @@ class TextTranslator {
                     .setSourceLanguage(from.mlkit).setTargetLanguage(to.mlkit).build()
             )
         }
-        return kotlinx.coroutines.withTimeout(30_000) {
-            t.downloadModelIfNeeded().await()
-            t.translate(text).await()
+        val t0 = System.currentTimeMillis()
+        DebugLog.d("MT", "${from.code}->${to.code} start \"${text.take(60)}\"")
+        return try {
+            kotlinx.coroutines.withTimeout(30_000) {
+                t.downloadModelIfNeeded().await()
+                DebugLog.d("MT", "${from.code}->${to.code} models ready (${System.currentTimeMillis() - t0} ms)")
+                t.translate(text).await()
+            }.also { DebugLog.d("MT", "${from.code}->${to.code} ok ${System.currentTimeMillis() - t0} ms: \"${it.take(60)}\"") }
+        } catch (e: Exception) {
+            DebugLog.d("MT", "${from.code}->${to.code} FAILED ${e.javaClass.simpleName}: ${e.message}")
+            throw e
         }
     }
 
@@ -124,6 +132,7 @@ class Speech(
     private var forced = -1
 
     fun start(l: Lang, engine: Int = -1) {
+        DebugLog.d("ASR", "start lang=${l.tag} engineChoice=$engine onDeviceAvail=${Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)} google=${googleService?.packageName} systemAvail=${SpeechRecognizer.isRecognitionAvailable(context)}")
         forced = engine
         lang = l; active = true; paused = false; mode = if (engine >= 0) engine else 0; failures = 0; silentFails = 0
         recreate(); listen()
@@ -165,10 +174,12 @@ class Speech(
         val r = rec
         if (r == null) { onProblem { it.noRecognizer }; onEngine("—"); return }
         onEngine(when (mode) { 0 -> "on-device"; 1 -> "Google"; else -> "system" })
+        DebugLog.d("ASR", "engine mode=$mode (${when (mode) { 0 -> "on-device"; 1 -> googleService?.flattenToShortString(); else -> "system default" }}) preferOffline=${mode == 0}")
         r.setRecognitionListener(listener)
     }
 
     private fun nextEngine() {
+        DebugLog.d("ASR", "switching engine from mode=$mode (forced=$forced)")
         failures = 0
         if (forced >= 0) { onProblem { s -> s.installSpeech(lang.label) }; recreate(); again(3000); return }
         if (mode < 2) { mode++; recreate(); again(300) }
@@ -190,8 +201,8 @@ class Speech(
         b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
 
     private val listener = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) { onListening(true); onDebug("ready") }
-        override fun onBeginningOfSpeech() { heard = true; onSpeaking(true); onDebug("hearing…") }
+        override fun onReadyForSpeech(params: Bundle?) { onListening(true); onDebug("ready"); DebugLog.d("ASR", "ready") }
+        override fun onBeginningOfSpeech() { heard = true; onSpeaking(true); onDebug("hearing…"); DebugLog.d("ASR", "speech begins") }
         override fun onRmsChanged(rmsdB: Float) {
             val lv = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
             if (lv > 0.5f) heard = true
@@ -208,6 +219,7 @@ class Speech(
         override fun onResults(results: Bundle?) {
             failures = 0; silentFails = 0
             onSpeaking(false); onDebug("ok")
+            DebugLog.d("ASR", "result: \"${first(results)?.take(80)}\"")
             first(results)?.takeIf { it.isNotBlank() }?.let(onFinal)
             again()
         }
@@ -215,6 +227,7 @@ class Speech(
         override fun onError(error: Int) {
             onSpeaking(false); onLevel(0f)
             onDebug("error $error")
+            DebugLog.d("ASR", "error ${DebugLog.speechError(error)} heard=$heard mode=$mode fails=$failures")
             if (!active || paused) return
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {

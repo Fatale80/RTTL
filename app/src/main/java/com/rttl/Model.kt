@@ -26,6 +26,6 @@ data class Msg(
     val time: Long = System.currentTimeMillis(),
 )
 
-enum class Screen { HOME, CHECKS, SHARE, SESSION }
+enum class Screen { HOME, CHECKS, SHARE, SESSION, LOG }
 
 data class Session(val id: String, val host: String)

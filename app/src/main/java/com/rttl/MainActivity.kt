@@ -119,6 +119,7 @@ fun App(vm: AppViewModel) {
             Screen.CHECKS -> { BackHandler { vm.open(Screen.HOME) }; ChecksScreen(vm, askPerms) }
             Screen.SHARE -> { BackHandler { vm.open(Screen.HOME) }; ShareScreen(vm) }
             Screen.SESSION -> { BackHandler { vm.leave() }; SessionScreen(vm) }
+            Screen.LOG -> { BackHandler { vm.screen = Screen.CHECKS }; LogScreen(vm) }
         }
     }
 }
@@ -342,6 +343,7 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
                     else FilledTonalButton(onClick = { vm.checkUpdate(manual = true) }) { Text(s.checkUpdates) }
                 }
             }
+            OutlinedButton(onClick = { vm.screen = Screen.LOG }, modifier = Modifier.fillMaxWidth()) { Text("Debug log") }
             Spacer(Modifier.height(8.dp))
             Text(s.helpBody, color = Muted, fontSize = 13.sp)
         }
@@ -375,6 +377,28 @@ private fun CheckRow(
                     if (action2 != null && onAction2 != null) TextButton(onClick = onAction2) { Text(action2, fontSize = 12.sp) }
                 }
                 action2 != null && onAction2 != null -> TextButton(onClick = onAction2) { Text(action2, fontSize = 12.sp) }
+            }
+        }
+    }
+}
+
+// ---------------- Debug log ----------------
+
+@Composable
+fun LogScreen(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val list = rememberLazyListState()
+    LaunchedEffect(DebugLog.lines.size) { if (DebugLog.lines.isNotEmpty()) list.scrollToItem(DebugLog.lines.lastIndex) }
+    Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        TopBar("Debug log", { vm.screen = Screen.CHECKS }, vm.s.back)
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { runCatching { DebugLog.share(ctx) } }) { Icon(Icons.Filled.Share, null); Spacer(Modifier.width(8.dp)); Text("Share log") }
+            OutlinedButton(onClick = { DebugLog.lines.clear() }) { Text("Clear") }
+        }
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(12.dp)) {
+            items(DebugLog.lines) { l ->
+                Text(l, fontSize = 11.sp, lineHeight = 14.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    color = when { "FAIL" in l || "error" in l -> Warn; "[ASR]" in l -> Accent; else -> Muted })
             }
         }
     }

@@ -26,7 +26,7 @@ import org.json.JSONObject
  */
 class Mesh(
     context: Context,
-    private val onStatus: (Txt) -> Unit,
+    private val onStatusRaw: (Txt) -> Unit,
     private val onRoster: (List<String>) -> Unit,
     private val onMessage: (JSONObject) -> Unit,
     private val onSessions: (List<Session>) -> Unit,
@@ -36,6 +36,7 @@ class Mesh(
     private val links = linkedMapOf<String, Int>()
     private var rosterLinks = listOf<Pair<String, Int>>() // other peers' links, sent by the host
     private fun pushLinks() = onLinks(links.map { (id, q) -> (pendingNames[id] ?: "?") to q } + rosterLinks)
+    private val onStatus: (Txt) -> Unit = { txt -> DebugLog.d("NET", txt(En)); onStatusRaw(txt) }
     private val client = Nearby.getConnectionsClient(context)
     private val strategy = Strategy.P2P_STAR
     private val service = "com.rttl.v1"
@@ -178,6 +179,7 @@ class Mesh(
 
         override fun onBandwidthChanged(endpointId: String, info: BandwidthInfo) {
             links[endpointId] = info.quality; pushLinks()
+            DebugLog.d("NET", "link ${pendingNames[endpointId]} quality=${info.quality}")
             if (host) broadcastRoster()
         }
 
@@ -198,6 +200,7 @@ class Mesh(
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             val bytes = payload.asBytes() ?: return
             val j = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull() ?: return
+            if (j.optString("type") != "act") DebugLog.d("NET", "recv ${j.optString("type")} from ${pendingNames[endpointId]} final=${j.optBoolean("final")} lang=${j.optString("lang")}")
             when (j.optString("type")) {
                 "hello" -> if (host) {
                     peerInfo[endpointId] = "${j.optString("name")} · ${j.optString("lang").uppercase()}"

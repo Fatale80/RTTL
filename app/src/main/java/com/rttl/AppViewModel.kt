@@ -131,6 +131,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     init {
+        DebugLog.d("APP", "RTTL ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), lang=${lang.code}")
+        runCatching {
+            val svcs = ctx.packageManager.queryIntentServices(android.content.Intent(android.speech.RecognitionService.SERVICE_INTERFACE), 0)
+            DebugLog.d("APP", "speech services: " + svcs.joinToString { it.serviceInfo.packageName })
+        }
         checkPacks(); refreshChecks(); checkUpdate(manual = false)
         viewModelScope.launch {
             while (true) {
@@ -209,6 +214,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { r.checkRecognitionSupport(speechIntent(l), ctx.mainExecutor, object : RecognitionSupportCallback {
             override fun onSupportResult(support: RecognitionSupport) {
                 val has = { list: List<String> -> list.any { it.startsWith(l.code, ignoreCase = true) } }
+                DebugLog.d("ASR", "on-device support ${l.tag}: installed=${support.installedOnDeviceLanguages} pending=${support.pendingOnDeviceLanguages} supported=${support.supportedOnDeviceLanguages.size} online=${support.onlineLanguages.size}")
                 when {
                     has(support.installedOnDeviceLanguages) || prefs.getBoolean("speechOk_${l.code}", false) -> { speechOk = true; speechNote = null }
                     has(support.pendingOnDeviceLanguages) -> { speechOk = false; speechNote = { s -> s.speechScheduled } }
@@ -257,6 +263,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     .map { it.language }.toSet()
             }
             packsReady = packLangs.all { it.mlkit in have }
+            DebugLog.d("MT", "downloaded translation models: $have")
             packStatus = { s -> if (packsReady) s.packsReady else s.packsMissing }
         }.onFailure { packStatus = { s -> s.packsMissing } }
     }
@@ -403,6 +410,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val text = j.optString("text")
         val final = j.optBoolean("final")
         upsert(Msg(id, j.optString("name"), from, text, null, final, mine = false))
+        if (final) DebugLog.d("APP", "msg from ${j.optString("name")} (${from.code}) -> translate to ${lang.code}")
         if (!final) return
         viewModelScope.launch {
             val out = runCatching { translator.translate(text, from, lang) }
@@ -413,6 +421,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun speak(text: String) {
+        DebugLog.d("TTS", "speak ${lang.tag} voiceAvailable=${voice.supports(lang)}")
         speech.pause() // avoid the mic hearing the phone's own voice
         val ok = voice.speak(text, lang) { if (micOn) speech.resume() }
         if (!ok) { warning = { s -> s.noVoice(lang.label) }; if (micOn) speech.resume() }
