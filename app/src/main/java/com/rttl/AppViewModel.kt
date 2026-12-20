@@ -643,6 +643,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun onRemote(j: JSONObject) {
+        if (j.optString("type") == "tts") {
+            val n = j.optString("name")
+            if (j.optBoolean("on")) { peersPlaying[n] = System.currentTimeMillis(); updateMute() }
+            else { peersPlaying.remove(n); mainH.postDelayed({ updateMute() }, 600) }
+            return
+        }
         if (j.optString("type") == "act") {
             val n = j.optString("name")
             if (j.optBoolean("on")) { if (n !in talking) talking.add(n) } else talking.remove(n)
@@ -673,11 +679,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Anti-feedback: while ANY phone in the room is reading a translation aloud, every mic is muted,
+    // so phones never transcribe each other's loudspeaker.
+    private var selfPlaying = false
+    private val peersPlaying = mutableMapOf<String, Long>()
+    private fun updateMute() {
+        val now = System.currentTimeMillis()
+        peersPlaying.values.removeAll { now - it > 30_000 }
+        val m = selfPlaying || peersPlaying.isNotEmpty()
+        if (capture.muted != m) DebugLog.d("MIC", if (m) "muted (someone is playing)" else "unmuted")
+        capture.muted = m
+        if (m) speech.pause() else if (micOn) speech.resume()
+    }
+    private fun broadcastTts(on: Boolean) = mesh.broadcast(JSONObject().put("type", "tts").put("name", who).put("on", on))
+
     private fun speak(text: String) {
         DebugLog.d("TTS", "speak ${lang.tag} voiceAvailable=${voice.supports(lang)}: \"${text.take(60)}\"")
-        speech.pause(); capture.muted = true // the mic must not hear the phone's own voice
-        val ok = voice.speak(text, lang) { capture.muted = false; if (micOn) speech.resume() }
-        if (!ok) { warning = { s -> s.noVoice(lang.label) }; capture.muted = false; if (micOn) speech.resume() }
+        if (!selfPlaying) { selfPlaying = true; broadcastTts(true); updateMute() }
+        val ok = voice.speak(text, lang) {
+            selfPlaying = false; broadcastTts(false)
+            mainH.postDelayed({ updateMute() }, 600) // let the room echo die down
+        }
+        if (!ok) { warning = { s -> s.noVoice(lang.label) }; selfPlaying = false; broadcastTts(false); updateMute() }
     }
 
     private fun upsert(m: Msg) {
