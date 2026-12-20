@@ -456,7 +456,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Setup screen: listen once and show what was recognised. */
     fun testSpeech() {
         testText = ""
+        // The test always listens hands-free (VAD), whatever the session's hands-free switch says.
         if (!micOn) { micOn = true; startListening() }
+        capture.handsFree = true
         viewModelScope.launch { delay(15_000); if (screen != Screen.SESSION && micOn) { stopListening(); micOn = false } }
     }
 

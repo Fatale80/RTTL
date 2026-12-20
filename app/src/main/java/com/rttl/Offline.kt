@@ -236,6 +236,7 @@ class VoiceCapture(
 
     fun stopPtt() {
         if (!pttActive) return
+        DebugLog.d("MIC", "push-to-talk released")
         pttActive = false; onSpeaking(false)
         val all = synchronized(ptt) { val n = ptt.sumOf { it.size }; FloatArray(n).also { o -> var p = 0; ptt.forEach { it.copyInto(o, p); p += it.size }; ptt.clear() } }
         if (all.size > SAMPLE_RATE / 3) onSegment(all)
@@ -278,9 +279,10 @@ class VoiceCapture(
                 if (!handsFree) continue
                 vad.acceptWaveform(f)
                 val sp = vad.isSpeechDetected()
-                if (sp != wasSpeech) { wasSpeech = sp; onSpeaking(sp) }
+                if (sp != wasSpeech) { wasSpeech = sp; onSpeaking(sp); if (sp) DebugLog.d("MIC", "speech detected") }
                 while (!vad.empty()) {
                     val seg = vad.front(); vad.pop()
+                    DebugLog.d("MIC", "utterance %.1f s".format(seg.samples.size / SAMPLE_RATE.toFloat()))
                     if (seg.samples.size > SAMPLE_RATE / 3) onSegment(seg.samples)
                 }
             }
