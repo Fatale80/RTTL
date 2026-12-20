@@ -42,10 +42,10 @@ object Updater {
         }.getOrNull()
     }
 
-    suspend fun download(ctx: Context, url: String, onProgress: (Int) -> Unit): File =
+    suspend fun download(ctx: Context, url: String, onProgress: (Int) -> Unit, dest: File? = null): File =
         withContext(Dispatchers.IO) {
             val dir = File(ctx.cacheDir, "update").apply { mkdirs() }
-            val out = File(dir, "RTTL-update.apk")
+            val out = dest ?: File(dir, "RTTL-update.apk")
             val c = open(url)
             c.setRequestProperty("Accept", "application/octet-stream")
             check(c.responseCode == 200) { "HTTP ${c.responseCode}" }
@@ -81,5 +81,81 @@ object Updater {
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
         return true
+    }
+}
+
+/** Downloaded / backed-up app versions (newest 3 kept) and silent installs via PackageInstaller. */
+object Versions {
+    fun dir(ctx: Context) = File(ctx.filesDir, "updates").apply { mkdirs() }
+    fun file(ctx: Context, build: Int) = File(dir(ctx), "RTTL-$build.apk")
+
+    /** Kept builds, newest first. */
+    fun list(ctx: Context): List<Int> = dir(ctx).listFiles().orEmpty()
+        .mapNotNull { Regex("""RTTL-(\d+)\.apk""").matchEntire(it.name)?.groupValues?.get(1)?.toIntOrNull() }
+        .sortedDescending()
+
+    /** Keeps a copy of the installed version so there is always something to go back to. */
+    fun backupCurrent(ctx: Context) = runCatching {
+        val f = file(ctx, Updater.current)
+        if (!f.exists()) File(ctx.applicationInfo.sourceDir).copyTo(f)
+    }
+
+    fun prune(ctx: Context, keep: Int = 3) =
+        list(ctx).drop(keep).forEach { file(ctx, it).delete() }
+
+    /** Installs with PackageInstaller: no prompt where Android allows it (Android 12+, after the first self-update). */
+    fun install(ctx: Context, f: File): Boolean {
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
+            runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            return false
+        }
+        val pi = ctx.packageManager.packageInstaller
+        val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        if (android.os.Build.VERSION.SDK_INT >= 31)
+            params.setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        val id = pi.createSession(params)
+        pi.openSession(id).use { s ->
+            s.openWrite("rttl", 0, f.length()).use { out -> f.inputStream().use { it.copyTo(out) }; s.fsync(out) }
+            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (android.os.Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+            val pending = android.app.PendingIntent.getBroadcast(ctx, id,
+                Intent(ctx, InstallReceiver::class.java).setPackage(ctx.packageName), flags)
+            s.commit(pending.intentSender)
+        }
+        DebugLog.d("UPDATE", "install session committed: ${f.name}")
+        return true
+    }
+
+    /** Copies an APK to Downloads so it can be installed by hand (e.g. after uninstalling to go back). */
+    fun saveToDownloads(ctx: Context, build: Int): Boolean = runCatching {
+        val src = file(ctx, build)
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val v = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "RTTL-$build.apk")
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+            }
+            val uri = ctx.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+            ctx.contentResolver.openOutputStream(uri)!!.use { o -> src.inputStream().use { it.copyTo(o) } }
+        } else {
+            val d = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+            src.copyTo(File(d, "RTTL-$build.apk"), overwrite = true)
+        }
+        true
+    }.getOrDefault(false)
+}
+
+/** Result of a PackageInstaller session: shows the confirmation screen when Android needs one. */
+class InstallReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) {
+        val status = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999)
+        DebugLog.d("UPDATE", "install status $status ${i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""}")
+        if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            val confirm = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+            runCatching { ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
     }
 }

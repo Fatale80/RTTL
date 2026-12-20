@@ -467,6 +467,24 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
                     else FilledTonalButton(onClick = { vm.checkUpdate(manual = true) }) { Text(s.checkUpdates) }
                 }
             }
+            Surface(shape = RoundedCornerShape(16.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(s.autoUpdateLabel, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Switch(checked = vm.autoUpdate, onCheckedChange = { vm.changeAutoUpdate(it) })
+                    }
+                    if (vm.versions.isNotEmpty()) {
+                        Text(s.versionsLabel, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                        vm.versions.forEach { b ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Build $b" + if (b == Updater.current) " · ${s.installedTag}" else "", Modifier.weight(1f), fontSize = 14.sp)
+                                if (b > Updater.current) TextButton(onClick = { vm.useVersion(b) }) { Text(s.installUpdate) }
+                                else if (b < Updater.current) TextButton(onClick = { vm.useVersion(b) }) { Text("↓ Downloads", fontSize = 13.sp) }
+                            }
+                        }
+                    }
+                }
+            }
             OutlinedButton(onClick = { vm.screen = Screen.LOG }, modifier = Modifier.fillMaxWidth()) { Text("Debug log") }
             Spacer(Modifier.height(8.dp))
             Text(s.helpBody, color = Muted, fontSize = 13.sp)

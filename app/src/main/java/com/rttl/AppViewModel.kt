@@ -199,6 +199,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         mesh.btOnly = btOnly
+        refreshVersions()
+        viewModelScope.launch { while (true) { delay(6 * 3600_000L); if (autoUpdate) checkUpdate(false) } }
         DebugLog.d("APP", "RTTL ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), lang=${lang.code}")
         runCatching {
             val svcs = ctx.packageManager.queryIntentServices(android.content.Intent(android.speech.RecognitionService.SERVICE_INTERFACE), 0)
@@ -222,26 +224,57 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    var autoUpdate by mutableStateOf(prefs.getBoolean("autoUpdate", true))
+    val versions = mutableStateListOf<Int>()
+    var updateDownloaded by mutableStateOf(false)
+    fun changeAutoUpdate(on: Boolean) { autoUpdate = on; prefs.edit().putBoolean("autoUpdate", on).apply(); if (on) checkUpdate(false) }
+    private fun refreshVersions() { versions.clear(); versions.addAll(Versions.list(ctx)) }
+
     fun checkUpdate(manual: Boolean) = viewModelScope.launch {
         if (manual) updateStatus = { s -> s.checking }
         val r = Updater.latest()
         when {
             r == null -> if (manual) updateStatus = { s -> s.updateFailed }
-            r.build > Updater.current -> { update = r; updateStatus = null }
+            r.build > Updater.current -> {
+                update = r; updateStatus = null
+                updateDownloaded = Versions.file(ctx, r.build).exists()
+                if (autoUpdate) { downloadUpdate(); if (updateDownloaded && screen != Screen.SESSION) installUpdate() }
+            }
             else -> { update = null; if (manual) updateStatus = { s -> s.upToDate } }
         }
+        refreshVersions()
+    }
+
+    /** Downloads the new build into the versions store (keeps the installed one as backup, newest 3). */
+    private suspend fun downloadUpdate() {
+        val r = update ?: return
+        val f = Versions.file(ctx, r.build)
+        if (f.exists()) { updateDownloaded = true; return }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Versions.backupCurrent(ctx) }
+        updateProgress = 0
+        val part = java.io.File(f.path + ".part")
+        runCatching { Updater.download(ctx, r.url, { updateProgress = it }, part) }
+            .onSuccess { part.renameTo(f); updateDownloaded = true; DebugLog.d("UPDATE", "build ${r.build} downloaded") }
+            .onFailure { e -> part.delete(); val m = e.message ?: ""; updateStatus = { s -> s.error(m) } }
+        updateProgress = null
+        Versions.prune(ctx); refreshVersions()
     }
 
     fun installUpdate() {
         val r = update ?: return
         if (updateProgress != null) return
         viewModelScope.launch {
-            updateProgress = 0
-            runCatching { Updater.download(ctx, r.url) { updateProgress = it } }
-                .onSuccess { f -> if (!Updater.install(ctx, f)) updateStatus = { s -> s.allowInstall } }
-                .onFailure { e -> val m = e.message ?: ""; updateStatus = { s -> s.error(m) } }
-            updateProgress = null
+            downloadUpdate()
+            val f = Versions.file(ctx, r.build)
+            if (f.exists() && !Versions.install(ctx, f)) updateStatus = { s -> s.allowInstall }
         }
+    }
+
+    /** Re-installs a kept build. Newer: installs. Older: Android only allows it after uninstalling, so save it to Downloads. */
+    fun useVersion(build: Int) {
+        if (build > Updater.current) { Versions.install(ctx, Versions.file(ctx, build)); return }
+        val ok = Versions.saveToDownloads(ctx, build)
+        updateStatus = if (ok) { s -> s.savedOlder(build) } else { s -> s.error("save") }
     }
 
     private fun refreshVoice() { voiceOk = voice.supports(lang) }
@@ -435,6 +468,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         messages.clear(); talking.clear()
         micOn = false; status = null
         open(Screen.HOME)
+        if (autoUpdate && updateDownloaded) installUpdate()
     }
 
     // ---------- session ----------
@@ -511,7 +545,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (engineChoice == 3 && !whisperReady) { micOn = false; warning = { s -> s.modelMissing }; return }
         if (useWhisper) {
             capture.handsFree = handsFree
-            if (!capture.start()) { micOn = false; warning = { s -> s.micError("capture") }; return }
+            if (!capture.start()) {
+                micOn = false; warning = { s -> s.micError("capture") }
+                if (screen != Screen.SESSION) testText = "⚠ microphone could not start (see Debug log)"
+                return
+            }
             engine = "offline"
         } else speech.start(lang, engineChoice)
     }
@@ -576,9 +614,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val id = "$deviceId-${seq++}"
         val inSession = screen == Screen.SESSION
         if (inSession) mainH.post { upsert(Msg(id, who, myLang, "…", null, false, mine = true)) }
+        else mainH.post { testText = "… %.1f s".format(secs) } // Setup test: show that audio arrived
         val t0 = System.currentTimeMillis()
         runCatching { saveWav(java.io.File(ctx.cacheDir, "last-utterance.wav"), seg) }
-        if (!asr.load(asrKind, if (autoLang) "" else myLang.code)) { mainH.post { messages.removeAll { it.id == id }; warning = { s -> s.error("offline model") } }; return }
+        if (!asr.load(asrKind, if (autoLang) "" else myLang.code)) {
+            DebugLog.d("ASR", "offline model not available/failed to load ($asrKind)")
+            mainH.post { messages.removeAll { it.id == id }; warning = { s -> s.error("offline model") }
+                if (!inSession) { testText = "⚠ model $asrKind failed to load (see Debug log)"; capture.stop(); micOn = false } }
+            return
+        }
         val (raw, det) = asr.transcribe(seg)
         val text = raw.trim()
         DebugLog.d("ASR", "$asrKind %.1fs audio -> %d ms lang=%s: \"%s\"".format(secs, System.currentTimeMillis() - t0, det, text.take(80)))
@@ -586,6 +630,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val spoken = if (autoLang) Lang.entries.firstOrNull { it.code == det } ?: myLang else myLang
         mainH.post {
             if (!inSession) {
+                if (bad) { testText = "⚠ ${if (text.isEmpty()) "nothing recognised" else text}"; return@post }
                 if (!bad) {
                     testText = text; testEngine = if (asrKind == "parakeet") "Parakeet" else "Whisper"
                     prefs.edit().putBoolean("speechOk_${myLang.code}", true).apply(); speechOk = true
