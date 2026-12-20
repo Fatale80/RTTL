@@ -1,4 +1,4 @@
-package com.babellink
+package com.rttl
 
 import android.Manifest
 import android.os.Build
@@ -112,7 +112,7 @@ fun SetupScreen(vm: AppViewModel, withPerms: (() -> Unit) -> Unit) {
             .verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Text("Babel Link", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Accent)
+        Text("RTTL", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Accent)
         Text("Talk in your language. Everyone hears theirs. Works offline.",
             color = Color(0xFFA9B0BE))
 

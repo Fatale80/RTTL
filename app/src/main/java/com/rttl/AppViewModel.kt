@@ -1,4 +1,4 @@
-package com.babellink
+package com.rttl
 
 import android.app.Application
 import android.os.Build
@@ -18,7 +18,7 @@ import java.util.UUID
 import kotlin.random.Random
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
-    private val prefs = app.getSharedPreferences("babellink", 0)
+    private val prefs = app.getSharedPreferences("rttl", 0)
 
     var name by mutableStateOf(prefs.getString("name", null) ?: Build.MODEL ?: "Me")
     var lang by mutableStateOf(Lang.of(prefs.getString("lang", "en")))

@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.babellink"
+    namespace = "com.rttl"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.babellink"
+        applicationId = "com.rttl"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

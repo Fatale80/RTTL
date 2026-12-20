@@ -22,14 +22,14 @@ jobs:
       - name: Build
         run: gradle assembleRelease --no-daemon --stacktrace
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk BabelLink-${{ github.run_number }}.apk
+        run: cp app/build/outputs/apk/release/app-release.apk RTTL-${{ github.run_number }}.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: BabelLink-apk
-          path: BabelLink-*.apk
+          name: RTTL-apk
+          path: RTTL-*.apk
       - name: Publish release (direct phone download)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Babel Link build ${{ github.run_number }}
-          files: BabelLink-*.apk
+          name: RTTL build ${{ github.run_number }}
+          files: RTTL-*.apk

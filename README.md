@@ -1,4 +1,4 @@
-# Babel Link (prototype 0.1)
+# RTTL (prototype 0.1)
 
 Offline multi-phone live translator: EN / HU / CS. One phone hosts, others join with a 4-digit PIN over Bluetooth / Wi-Fi Direct (Google Nearby). Each phone recognises its owner's speech, sends text, and every receiver translates it into its own language and reads it aloud with a generic voice.
 
@@ -7,7 +7,7 @@ Push to `main` → GitHub Actions builds the APK → download it from **Releases
 Local: Android Studio → open folder → Run. Requires Gradle 8.11+, JDK 17.
 
 ## Install (no Play Store)
-1. Open the Release page on the phone and download `BabelLink-N.apk`.
+1. Open the Release page on the phone and download `RTTL-N.apk`.
 2. Allow "Install unknown apps" for the browser, then install. Accept the Play Protect warning.
 3. New CI builds use a new debug key: uninstall the old version before installing a new one.
 

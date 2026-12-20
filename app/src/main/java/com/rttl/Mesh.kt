@@ -1,4 +1,4 @@
-package com.babellink
+package com.rttl
 
 import android.content.Context
 import com.google.android.gms.nearby.Nearby
@@ -29,7 +29,7 @@ class Mesh(
 ) {
     private val client = Nearby.getConnectionsClient(context)
     private val strategy = Strategy.P2P_STAR
-    private val service = "com.babellink.v1"
+    private val service = "com.rttl.v1"
 
     private val connected = linkedSetOf<String>()
     private val pendingNames = mutableMapOf<String, String>()

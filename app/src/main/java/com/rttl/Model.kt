@@ -1,4 +1,4 @@
-package com.babellink
+package com.rttl
 
 import com.google.mlkit.nl.translate.TranslateLanguage
 import java.util.Locale
