@@ -303,7 +303,13 @@ fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
                 busy = vm.downloading, detail = vm.packStatus(s))
             CheckRow(s.speech(vm.lang.label), vm.speechOk, s.install, {
                 if (!vm.installSpeech()) openSpeech()
-            }, s.openSettings, openSpeech, detail = if (vm.speechOk == null) s.cantCheck else null)
+            }, s.openSettings, openSpeech, busy = vm.speechDl != null,
+                detail = vm.speechDl?.let { s.speechDownloading(it) } ?: vm.speechNote?.invoke(s)
+                    ?: if (vm.speechOk == null) s.cantCheck else null)
+            CheckRow(s.testSpeech + " · " + vm.lang.label, if (vm.testText.isNullOrBlank()) null else true,
+                s.testSpeech, { vm.testSpeech() }, busy = vm.micOn,
+                detail = vm.testText?.takeIf { it.isNotBlank() }?.let { "“$it”" }
+                    ?: if (vm.micOn) vm.engine + " · " + vm.speechDebug else s.testHint)
             CheckRow(s.voiceItem(vm.lang.label), vm.voiceOk, s.install, steps[6].third)
             CheckRow(s.battery, vm.batteryOk, s.allow, steps[7].third)
             if (vm.isSamsung) {
@@ -490,7 +496,7 @@ fun SessionScreen(vm: AppViewModel) {
             }
         }
         Text(
-            if (vm.micOn) s.listeningVia(vm.engine) + " · " + vm.lang.code.uppercase() else s.micOffHint,
+            if (vm.micOn) s.listeningVia(vm.engine) + " · " + vm.lang.code.uppercase() + " · " + vm.speechDebug else s.micOffHint,
             Modifier.fillMaxWidth().padding(bottom = 10.dp), color = Muted, fontSize = 12.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )

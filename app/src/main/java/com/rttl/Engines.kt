@@ -18,11 +18,11 @@ import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.tasks.await
 
-fun speechIntent(lang: Lang): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+fun speechIntent(lang: Lang, preferOffline: Boolean = true): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
     putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang.tag)
     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
 }
 
@@ -98,7 +98,10 @@ class Speech(
     private val onLevel: (Float) -> Unit = {},
     private val onSpeaking: (Boolean) -> Unit = {},
     private val onEngine: (String) -> Unit = {},
+    private val onDebug: (String) -> Unit = {},
 ) {
+    private var heard = false
+    private var silentFails = 0
     private val main = Handler(Looper.getMainLooper())
     private var rec: SpeechRecognizer? = null
     private var active = false
@@ -168,7 +171,7 @@ class Speech(
     private fun listen() {
         if (!active || paused) return
         val r = rec ?: return
-        runCatching { r.startListening(speechIntent(lang)) }
+        runCatching { heard = false; r.startListening(speechIntent(lang, preferOffline = mode == 0)) }
             .onFailure { e -> onProblem { it.micError(e.message ?: "") }; again(1000) }
     }
 
@@ -180,8 +183,8 @@ class Speech(
         b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
 
     private val listener = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) { onListening(true) }
-        override fun onBeginningOfSpeech() { onSpeaking(true) }
+        override fun onReadyForSpeech(params: Bundle?) { onListening(true); onDebug("ready") }
+        override fun onBeginningOfSpeech() { heard = true; onSpeaking(true); onDebug("hearing…") }
         override fun onRmsChanged(rmsdB: Float) { onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() { onSpeaking(false) }
@@ -192,17 +195,21 @@ class Speech(
         }
 
         override fun onResults(results: Bundle?) {
-            failures = 0
-            onSpeaking(false)
+            failures = 0; silentFails = 0
+            onSpeaking(false); onDebug("ok")
             first(results)?.takeIf { it.isNotBlank() }?.let(onFinal)
             again()
         }
 
         override fun onError(error: Int) {
             onSpeaking(false); onLevel(0f)
+            onDebug("error $error")
             if (!active || paused) return
             when (error) {
-                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> again(100)
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                    // Speech was heard but never recognised: this engine can't do the language.
+                    if (heard && ++silentFails >= 3) { silentFails = 0; nextEngine() } else again(100)
+                }
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> onProblem { it.micDenied }
                 // 12/13 = language not supported / not downloaded (API 31+), network = needs online
                 12, 13, SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,

@@ -61,6 +61,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var warning by mutableStateOf<Txt?>(null)
     var micLevel by mutableStateOf(0f)
     var engine by mutableStateOf("")
+    var speechDebug by mutableStateOf("")
+    var speechDl by mutableStateOf<Int?>(null)      // download %, -1 = scheduled
+    var speechNote by mutableStateOf<Txt?>(null)
+    var testText by mutableStateOf<String?>(null)
     val talking = mutableStateListOf<String>()
     val s: Str get() = strings(lang)
     val messages = mutableStateListOf<Msg>()
@@ -115,6 +119,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onLevel = { micLevel = it },
         onSpeaking = { sp -> mesh.broadcast(JSONObject().put("type", "act").put("name", name).put("on", sp)) },
         onEngine = { engine = it },
+        onDebug = { speechDebug = it },
     )
 
     init {
@@ -195,7 +200,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val l = lang
         runCatching { r.checkRecognitionSupport(speechIntent(l), ctx.mainExecutor, object : RecognitionSupportCallback {
             override fun onSupportResult(support: RecognitionSupport) {
-                speechOk = support.installedOnDeviceLanguages.any { it.startsWith(l.code, ignoreCase = true) }
+                val has = { list: List<String> -> list.any { it.startsWith(l.code, ignoreCase = true) } }
+                when {
+                    has(support.installedOnDeviceLanguages) -> { speechOk = true; speechNote = null }
+                    has(support.pendingOnDeviceLanguages) -> { speechOk = false; speechNote = { s -> s.speechScheduled } }
+                    has(support.supportedOnDeviceLanguages) -> { speechOk = false; speechNote = null }
+                    else -> { speechOk = null; speechNote = { s -> s.speechNotOnDevice } } // online Google is used
+                }
                 r.destroy()
             }
             override fun onError(error: Int) { speechOk = null; r.destroy() }
@@ -207,8 +218,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) return false
         return runCatching {
             val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx)
-            r.triggerModelDownload(speechIntent(lang))
-            viewModelScope.launch { delay(5000); r.destroy(); refreshChecks() }
+            if (Build.VERSION.SDK_INT >= 34) {
+                speechDl = 0
+                r.triggerModelDownload(speechIntent(lang), ctx.mainExecutor, object : android.speech.ModelDownloadListener {
+                    override fun onProgress(completedPercent: Int) { speechDl = completedPercent }
+                    override fun onSuccess() { speechDl = null; r.destroy(); refreshChecks() }
+                    override fun onScheduled() { speechDl = null; speechNote = { s -> s.speechScheduled }; r.destroy() }
+                    override fun onError(error: Int) {
+                        speechDl = null; r.destroy()
+                        speechNote = if (error == 12 || error == 13) { s -> s.speechNotOnDevice } else { s -> s.error("speech $error") }
+                        refreshChecks()
+                    }
+                })
+            } else {
+                r.triggerModelDownload(speechIntent(lang))
+                speechDl = -1
+                viewModelScope.launch { delay(8000); r.destroy(); speechDl = null; refreshChecks() }
+            }
         }.isSuccess
     }
 
@@ -290,6 +316,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (permsOk && !micOn) toggleMic() // start listening straight away
     }
 
+    /** Setup screen: listen once and show what was recognised. */
+    fun testSpeech() {
+        testText = ""
+        if (!micOn) { micOn = true; speech.start(lang) }
+        viewModelScope.launch { delay(12_000); if (screen != Screen.SESSION && micOn) { speech.stop(); micOn = false } }
+    }
+
     fun sendText(text: String) { if (text.isNotBlank()) { currentId = null; local(text.trim(), final = true) } }
 
     fun rescan() { status = null; mesh.restartScan(name, lang) }
@@ -314,6 +347,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun local(text: String, final: Boolean) {
+        if (screen != Screen.SESSION) { // speech test in Setup
+            testText = text
+            if (final) { speech.stop(); micOn = false }
+            return
+        }
         val id = currentId ?: "$deviceId-${seq++}".also { currentId = it }
         upsert(Msg(id, name, lang, text, null, final, mine = true))
         val now = System.currentTimeMillis()

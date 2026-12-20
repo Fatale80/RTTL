@@ -89,6 +89,11 @@ interface Str {
     val samsungAi: String
     val samsungHint: String
     val markDone: String
+    val testSpeech: String
+    val testHint: String
+    fun speechDownloading(p: Int): String
+    val speechScheduled: String
+    val speechNotOnDevice: String
 }
 
 fun strings(lang: Lang): Str = when (lang) {
@@ -98,6 +103,11 @@ fun strings(lang: Lang): Str = when (lang) {
 }
 
 object En : Str {
+    override val testSpeech = "Test"
+    override val testHint = "Tap Test and say a sentence"
+    override fun speechDownloading(p: Int) = if (p < 0) "Downloading…" else "Downloading… $p%"
+    override val speechScheduled = "Download queued by the system (may wait for Wi-Fi/charging)"
+    override val speechNotOnDevice = "No offline pack for this language on this phone – Google online recognition is used"
     override val setupAll = "Set up everything"
     override val battery = "No battery limits for RTTL"
     override val samsungAi = "Samsung: turn off extra AI features"
@@ -193,6 +203,11 @@ object En : Str {
 }
 
 object Hu : Str {
+    override val testSpeech = "Teszt"
+    override val testHint = "Koppints a Tesztre és mondj egy mondatot"
+    override fun speechDownloading(p: Int) = if (p < 0) "Letöltés…" else "Letöltés… $p%"
+    override val speechScheduled = "A rendszer sorba állította a letöltést (Wi-Fire/töltésre várhat)"
+    override val speechNotOnDevice = "Ehhez a nyelvhez nincs offline csomag ezen a telefonon – Google online felismerés működik"
     override val setupAll = "Minden beállítása"
     override val battery = "Nincs akkumulátor-korlátozás az RTTL-nél"
     override val samsungAi = "Samsung: extra AI funkciók kikapcsolása"
@@ -288,6 +303,11 @@ object Hu : Str {
 }
 
 object Cs : Str {
+    override val testSpeech = "Test"
+    override val testHint = "Klepněte na Test a řekněte větu"
+    override fun speechDownloading(p: Int) = if (p < 0) "Stahování…" else "Stahování… $p%"
+    override val speechScheduled = "Stahování zařazeno systémem (může čekat na Wi-Fi/nabíjení)"
+    override val speechNotOnDevice = "Pro tento jazyk není v telefonu offline balíček – použije se online rozpoznávání Google"
     override val setupAll = "Nastavit vše"
     override val battery = "Bez omezení baterie pro RTTL"
     override val samsungAi = "Samsung: vypnout doplňkové AI funkce"
