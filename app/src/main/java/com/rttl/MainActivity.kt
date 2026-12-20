@@ -1,8 +1,13 @@
 package com.rttl
 
-import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -11,7 +16,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,21 +29,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
@@ -55,6 +74,9 @@ private val Accent = Color(0xFF7CC4FF)
 private val Bg = Color(0xFF0E1014)
 private val Card = Color(0xFF181B22)
 private val Mine = Color(0xFF1F3A55)
+private val Muted = Color(0xFFA9B0BE)
+private val Good = Color(0xFF8BE9A8)
+private val Warn = Color(0xFFFFB86B)
 private val NameColors = listOf(
     Color(0xFFFFB86B), Color(0xFF8BE9A8), Color(0xFFFF8FB1), Color(0xFFC3A6FF), Color(0xFF6BE3E3),
 )
@@ -68,54 +90,60 @@ fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
     content = content,
 )
 
-private fun permissions(): Array<String> = buildList {
-    add(Manifest.permission.RECORD_AUDIO)
-    if (Build.VERSION.SDK_INT >= 31) {
-        add(Manifest.permission.BLUETOOTH_SCAN)
-        add(Manifest.permission.BLUETOOTH_ADVERTISE)
-        add(Manifest.permission.BLUETOOTH_CONNECT)
+private fun Context.go(vararg intents: Intent) {
+    for (i in intents) {
+        if (runCatching { startActivity(i) }.isSuccess) return
     }
-    if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.NEARBY_WIFI_DEVICES)
-    if (Build.VERSION.SDK_INT <= 32) add(Manifest.permission.ACCESS_FINE_LOCATION)
-}.toTypedArray()
+}
+
+private fun Context.appSettings() = Intent(
+    Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)
+)
 
 @Composable
 fun App(vm: AppViewModel) {
-    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshChecks() }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { res ->
-        if (res.values.all { it }) pending?.invoke()
-        else vm.status = { it.permsNeeded }
-        pending = null
-    }
-    val withPerms: (() -> Unit) -> Unit = { action -> pending = action; launcher.launch(permissions()) }
+    ) { vm.refreshChecks() }
+    val askPerms = { launcher.launch(requiredPermissions()) }
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
         when (vm.screen) {
-            Screen.SETUP -> SetupScreen(vm, withPerms)
-            Screen.SESSION -> {
-                BackHandler { vm.leave() }
-                SessionScreen(vm)
-            }
+            Screen.HOME -> HomeScreen(vm, askPerms)
+            Screen.CHECKS -> { BackHandler { vm.open(Screen.HOME) }; ChecksScreen(vm, askPerms) }
+            Screen.SHARE -> { BackHandler { vm.open(Screen.HOME) }; ShareScreen(vm) }
+            Screen.SESSION -> { BackHandler { vm.leave() }; SessionScreen(vm) }
         }
     }
 }
 
+@Composable
+private fun TopBar(title: String, onBack: () -> Unit, back: String) {
+    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, back) }
+        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+// ---------------- Home ----------------
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SetupScreen(vm: AppViewModel, withPerms: (() -> Unit) -> Unit) {
-    var code by remember { mutableStateOf("") }
-    var help by remember { mutableStateOf(false) }
+fun HomeScreen(vm: AppViewModel, askPerms: () -> Unit) {
     val s = vm.s
     Column(
         Modifier.fillMaxSize().systemBarsPadding().imePadding()
-            .verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+            .verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("RTTL", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Accent)
-        Text(s.tagline,
-            color = Color(0xFFA9B0BE))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("RTTL", fontSize = 34.sp, fontWeight = FontWeight.Black, color = Accent,
+                modifier = Modifier.weight(1f))
+            IconButton(onClick = { vm.open(Screen.SHARE) }) { Icon(Icons.Filled.Share, s.shareApp) }
+            IconButton(onClick = { vm.open(Screen.CHECKS) }) { Icon(Icons.Filled.Settings, s.setup) }
+        }
+        Text(s.tagline, color = Muted)
 
         OutlinedTextField(vm.name, vm::updateName, label = { Text(s.yourName) },
             singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -128,47 +156,179 @@ fun SetupScreen(vm: AppViewModel, withPerms: (() -> Unit) -> Unit) {
             }
         }
 
-        Surface(shape = RoundedCornerShape(16.dp), color = Card) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(vm.packStatus(s), Modifier.weight(1f),
-                    color = if (vm.packsReady) Color(0xFF8BE9A8) else Color(0xFFFFB86B))
-                when {
-                    vm.downloading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
-                    !vm.packsReady -> TextButton(onClick = { vm.downloadPacks() }) { Text(s.download) }
-                }
+        val allOk = vm.readyCount == vm.totalChecks
+        Surface(
+            shape = RoundedCornerShape(16.dp), color = Card,
+            modifier = Modifier.fillMaxWidth().clickable { vm.open(Screen.CHECKS) },
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (allOk) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline, null,
+                    tint = if (allOk) Good else Warn)
+                Spacer(Modifier.width(12.dp))
+                Text(s.setupReady(vm.readyCount, vm.totalChecks), Modifier.weight(1f),
+                    color = if (allOk) Good else Warn, fontWeight = FontWeight.SemiBold)
+                Text("›", fontSize = 24.sp, color = Muted)
             }
         }
 
         Button(
-            onClick = { withPerms { vm.host() } },
+            onClick = { if (vm.essentialsOk) vm.host() else { askPerms(); vm.open(Screen.CHECKS) } },
             modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(16.dp),
         ) { Text(s.host, fontSize = 18.sp) }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
-                code, { code = it.filter(Char::isDigit).take(4) }, label = { Text(s.pin) },
-                singleLine = true, modifier = Modifier.weight(1f),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            )
-            FilledTonalButton(
-                onClick = { withPerms { vm.join(code) } }, enabled = code.length == 4,
-                modifier = Modifier.height(56.dp), shape = RoundedCornerShape(16.dp),
-            ) { Text(s.join, fontSize = 18.sp) }
+        Text(s.nearby, fontWeight = FontWeight.SemiBold)
+        if (!vm.essentialsOk) {
+            Text(s.needSetup, color = Warn)
+        } else if (vm.sessions.isEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(s.searching, color = Muted)
+            }
+        }
+        vm.sessions.forEach { ses ->
+            Surface(
+                shape = RoundedCornerShape(16.dp), color = Card,
+                modifier = Modifier.fillMaxWidth().clickable { vm.joinTarget = ses },
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Wifi, null, tint = Accent)
+                    Spacer(Modifier.width(12.dp))
+                    Text(ses.host, Modifier.weight(1f), fontSize = 18.sp)
+                    Text(s.join, color = Accent, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
 
         vm.status?.let { Text(it(s), color = Color(0xFFFF8F8F)) }
-        TextButton(onClick = { help = !help }) { Text(if (help) s.hideHelp else s.help) }
-        if (help) HelpText(s)
+    }
+
+    vm.joinTarget?.let { t -> PinDialog(s, t.host, onCancel = { vm.joinTarget = null }, onJoin = vm::join) }
+}
+
+@Composable
+private fun PinDialog(s: Str, host: String, onCancel: () -> Unit, onJoin: (String) -> Unit) {
+    var code by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(host) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(s.enterPin(host), color = Muted)
+                OutlinedTextField(
+                    code, { code = it.filter(Char::isDigit).take(6) }, label = { Text(s.pin) },
+                    singleLine = true, textStyle = LocalTextStyle.current.copy(fontSize = 26.sp, letterSpacing = 6.sp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                )
+            }
+        },
+        confirmButton = { Button(onClick = { onJoin(code) }, enabled = code.length == 6) { Text(s.join) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(s.cancel) } },
+    )
+}
+
+// ---------------- Setup checklist ----------------
+
+@Composable
+fun ChecksScreen(vm: AppViewModel, askPerms: () -> Unit) {
+    val s = vm.s
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState())) {
+        TopBar(s.setup, { vm.open(Screen.HOME) }, s.back)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CheckRow(s.permissions, vm.permsOk, s.allow, askPerms, s.openSettings, onAction2 = { ctx.go(ctx.appSettings()) })
+            CheckRow(s.bluetooth, vm.btOn, s.turnOn, {
+                ctx.go(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            })
+            CheckRow(s.wifi, vm.wifiOn, s.turnOn, {
+                if (Build.VERSION.SDK_INT >= 29) ctx.go(Intent(Settings.Panel.ACTION_WIFI), Intent(Settings.ACTION_WIFI_SETTINGS))
+                else ctx.go(Intent(Settings.ACTION_WIFI_SETTINGS))
+            })
+            CheckRow(s.location, vm.locOn, s.turnOn, { ctx.go(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) })
+            CheckRow(s.packs, vm.packsReady, s.install, { vm.downloadPacks() },
+                busy = vm.downloading, detail = vm.packStatus(s))
+            CheckRow(s.speech(vm.lang.label), vm.speechOk, s.install, {
+                if (!vm.installSpeech()) ctx.go(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+            }, s.openSettings, { ctx.go(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent(Settings.ACTION_SETTINGS)) },
+                detail = if (vm.speechOk == null) s.cantCheck else null)
+            CheckRow(s.voiceItem(vm.lang.label), vm.voiceOk, s.install, {
+                ctx.go(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA), Intent("com.android.settings.TTS_SETTINGS"))
+            })
+            Spacer(Modifier.height(8.dp))
+            Text(s.helpBody, color = Muted, fontSize = 13.sp)
+        }
     }
 }
 
 @Composable
-private fun HelpText(s: Str) {
-    Text(
-        s.helpBody,
-        color = Color(0xFFA9B0BE), fontSize = 14.sp,
-    )
+private fun CheckRow(
+    label: String, ok: Boolean?, action: String, onAction: () -> Unit,
+    action2: String? = null, onAction2: (() -> Unit)? = null,
+    busy: Boolean = false, detail: String? = null,
+) {
+    val icon: ImageVector; val tint: Color
+    when (ok) {
+        true -> { icon = Icons.Filled.CheckCircle; tint = Good }
+        false -> { icon = Icons.Filled.ErrorOutline; tint = Warn }
+        null -> { icon = Icons.Filled.HelpOutline; tint = Muted }
+    }
+    Surface(shape = RoundedCornerShape(16.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = tint)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(label, fontWeight = FontWeight.SemiBold)
+                detail?.let { Text(it, color = Muted, fontSize = 12.sp) }
+            }
+            when {
+                busy -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 3.dp)
+                ok != true -> Column(horizontalAlignment = Alignment.End) {
+                    FilledTonalButton(onClick = onAction) { Text(action) }
+                    if (action2 != null && onAction2 != null) TextButton(onClick = onAction2) { Text(action2, fontSize = 12.sp) }
+                }
+                action2 != null && onAction2 != null -> TextButton(onClick = onAction2) { Text(action2, fontSize = 12.sp) }
+            }
+        }
+    }
 }
+
+// ---------------- Share ----------------
+
+@Composable
+fun ShareScreen(vm: AppViewModel) {
+    val s = vm.s
+    val ctx = LocalContext.current
+    val ip = remember { ApkShare.localIp() }
+    val server = remember { ApkServer(ApkShare.apkFile(ctx)) }
+    var url by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(ip) {
+        if (ip != null) url = "http://$ip:${server.start()}/RTTL.apk"
+        onDispose { server.stop() }
+    }
+    Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState())) {
+        TopBar(s.shareApp, { vm.open(Screen.HOME) }, s.back)
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Button(
+                onClick = { runCatching { ApkShare.send(ctx) } },
+                modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(16.dp),
+            ) { Icon(Icons.Filled.Share, null); Spacer(Modifier.width(10.dp)); Text(s.shareSend) }
+
+            Text(s.shareQr, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            val u = url
+            if (u == null) {
+                Text(s.noIp, color = Warn)
+            } else {
+                val bmp = remember(u) { ApkShare.qr(u).asImageBitmap() }
+                Image(bmp, u, Modifier.size(280.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(8.dp))
+                Text(u, color = Muted, fontSize = 13.sp)
+                Text(s.qrHint, color = Muted, fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+// ---------------- Session ----------------
 
 @Composable
 fun SessionScreen(vm: AppViewModel) {
@@ -178,23 +338,20 @@ fun SessionScreen(vm: AppViewModel) {
         if (vm.messages.isNotEmpty()) list.animateScrollToItem(vm.messages.lastIndex)
     }
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        // Header
         Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (vm.isHost) s.hostPin(vm.pin) else s.session(vm.pin),
-                    fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Accent)
+                Text(if (vm.isHost) s.hostPin(vm.pin) else (vm.roster.firstOrNull()?.substringBefore(" ·") ?: "RTTL"),
+                    fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Accent, letterSpacing = 2.sp)
                 Text(vm.roster.joinToString("   ").ifEmpty { vm.status?.invoke(s) ?: "" },
-                    color = Color(0xFFA9B0BE), fontSize = 13.sp, maxLines = 2)
+                    color = Muted, fontSize = 13.sp, maxLines = 2)
             }
             IconButton(onClick = { vm.leave() }) { Icon(Icons.Filled.Close, s.leave) }
         }
         HorizontalDivider(color = Color(0xFF232733))
 
-        // Conversation
         Box(Modifier.weight(1f)) {
             if (vm.messages.isEmpty()) {
-                Text(s.empty,
-                    Modifier.align(Alignment.Center).padding(32.dp),
+                Text(s.empty, Modifier.align(Alignment.Center).padding(32.dp),
                     color = Color(0xFF6E7687), fontSize = 16.sp)
             }
             LazyColumn(
@@ -203,12 +360,12 @@ fun SessionScreen(vm: AppViewModel) {
             ) { items(vm.messages, key = { it.id }) { Bubble(it, vm.lang) } }
         }
 
-        vm.warning?.let {
+        val note = vm.warning ?: if (vm.roster.isNotEmpty()) vm.status else null
+        note?.let {
             Text(it(s), Modifier.fillMaxWidth().background(Color(0xFF3A2A12)).padding(10.dp),
                 color = Color(0xFFFFCC88), fontSize = 13.sp)
         }
 
-        // Controls
         Row(
             Modifier.fillMaxWidth().padding(20.dp, 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +374,7 @@ fun SessionScreen(vm: AppViewModel) {
             IconButton(onClick = { vm.toggleVoice() }, Modifier.size(56.dp)) {
                 Icon(
                     if (vm.voiceOn) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                    "Voice", tint = if (vm.voiceOn) Accent else Color(0xFF6E7687),
+                    null, tint = if (vm.voiceOn) Accent else Color(0xFF6E7687),
                 )
             }
             val micColor by animateColorAsState(
@@ -229,12 +386,12 @@ fun SessionScreen(vm: AppViewModel) {
                 contentAlignment = Alignment.Center,
             ) {
                 IconButton(onClick = { vm.toggleMic() }, Modifier.fillMaxSize()) {
-                    Icon(if (vm.micOn) Icons.Filled.Mic else Icons.Filled.MicOff, "Microphone",
+                    Icon(if (vm.micOn) Icons.Filled.Mic else Icons.Filled.MicOff, null,
                         Modifier.size(38.dp), tint = Color.White)
                 }
             }
             Text(vm.lang.code.uppercase(), Modifier.width(56.dp), fontSize = 18.sp,
-                fontWeight = FontWeight.Bold, color = Color(0xFFA9B0BE))
+                fontWeight = FontWeight.Bold, color = Muted)
         }
     }
 }

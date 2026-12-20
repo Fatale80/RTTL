@@ -1,7 +1,15 @@
 package com.rttl
 
+import android.Manifest
 import android.app.Application
+import android.bluetooth.BluetoothManager
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.wifi.WifiManager
 import android.os.Build
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
+import android.speech.SpeechRecognizer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,19 +22,33 @@ import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.random.Random
 
+fun requiredPermissions(): Array<String> = buildList {
+    add(Manifest.permission.RECORD_AUDIO)
+    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+    add(Manifest.permission.ACCESS_FINE_LOCATION)
+    if (Build.VERSION.SDK_INT >= 31) {
+        add(Manifest.permission.BLUETOOTH_SCAN)
+        add(Manifest.permission.BLUETOOTH_ADVERTISE)
+        add(Manifest.permission.BLUETOOTH_CONNECT)
+    }
+    if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.NEARBY_WIFI_DEVICES)
+}.toTypedArray()
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val ctx = app
     private val prefs = app.getSharedPreferences("rttl", 0)
 
     var name by mutableStateOf(prefs.getString("name", null) ?: Build.MODEL ?: "Me")
     var lang by mutableStateOf(Lang.of(prefs.getString("lang", "en")))
-    var screen by mutableStateOf(Screen.SETUP)
+    var screen by mutableStateOf(Screen.HOME)
     var pin by mutableStateOf("")
     var isHost by mutableStateOf(false)
     var status by mutableStateOf<Txt?>(null)
@@ -40,6 +62,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val s: Str get() = strings(lang)
     val messages = mutableStateListOf<Msg>()
     val roster = mutableStateListOf<String>()
+    val sessions = mutableStateListOf<Session>()
+    var joinTarget by mutableStateOf<Session?>(null)
+
+    // Setup checklist
+    var permsOk by mutableStateOf(false)
+    var btOn by mutableStateOf(false)
+    var wifiOn by mutableStateOf(false)
+    var locOn by mutableStateOf(false)
+    var speechOk by mutableStateOf<Boolean?>(null) // null = can't check on this phone
+    var voiceOk by mutableStateOf(false)
+    val essentialsOk get() = permsOk && btOn && wifiOn && locOn
+    val readyCount get() = listOf(permsOk, btOn, wifiOn, locOn, packsReady, speechOk != false, voiceOk).count { it }
+    val totalChecks = 7
 
     private val deviceId = UUID.randomUUID().toString().take(6)
     private var seq = 0
@@ -47,11 +82,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var lastPartialSent = 0L
 
     private val translator = TextTranslator()
-    private val voice = Voice(app)
+    private val voice = Voice(app) { voiceOk = voice.supports(lang) }
     private val mesh = Mesh(app,
         onStatus = { status = it },
         onRoster = { roster.clear(); roster.addAll(it) },
         onMessage = ::onRemote,
+        onSessions = { sessions.clear(); sessions.addAll(it) },
     )
     private val speech = Speech(app,
         onPartial = { local(it, final = false) },
@@ -60,13 +96,55 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onProblem = { warning = it },
     )
 
-    init { checkPacks() }
+    init { checkPacks(); refreshChecks() }
 
     // ---------- setup ----------
 
-    fun selectLang(l: Lang) { lang = l; save() }
+    fun selectLang(l: Lang) { lang = l; save(); refreshChecks() }
     fun updateName(n: String) { name = n.take(24); save() }
     private fun save() = prefs.edit().putString("name", name).putString("lang", lang.code).apply()
+
+    fun open(sc: Screen) { if (sc == Screen.HOME) refreshChecks(); screen = sc }
+
+    fun refreshChecks() {
+        permsOk = requiredPermissions().all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        btOn = runCatching { ctx.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true }.getOrDefault(false)
+        wifiOn = runCatching { ctx.getSystemService(WifiManager::class.java)?.isWifiEnabled == true }.getOrDefault(false)
+        locOn = runCatching {
+            val lm = ctx.getSystemService(LocationManager::class.java)
+            if (Build.VERSION.SDK_INT >= 28) lm.isLocationEnabled
+            else lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        }.getOrDefault(false)
+        voiceOk = voice.supports(lang)
+        checkSpeech()
+        if (screen == Screen.HOME && essentialsOk) mesh.scan(name, lang)
+    }
+
+    private fun checkSpeech() {
+        if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) {
+            speechOk = null; return
+        }
+        val r = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) }.getOrNull()
+            ?: run { speechOk = null; return }
+        val l = lang
+        runCatching { r.checkRecognitionSupport(speechIntent(l), ctx.mainExecutor, object : RecognitionSupportCallback {
+            override fun onSupportResult(support: RecognitionSupport) {
+                speechOk = support.installedOnDeviceLanguages.any { it.startsWith(l.code, ignoreCase = true) }
+                r.destroy()
+            }
+            override fun onError(error: Int) { speechOk = null; r.destroy() }
+        }) }.onFailure { speechOk = null; r.destroy() }
+    }
+
+    /** Starts the system download of the offline speech model. False = not possible here. */
+    fun installSpeech(): Boolean {
+        if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) return false
+        return runCatching {
+            val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx)
+            r.triggerModelDownload(speechIntent(lang))
+            viewModelScope.launch { delay(5000); r.destroy(); refreshChecks() }
+        }.isSuccess
+    }
 
     // English is built into ML Kit; only HU and CS packs are downloaded.
     private val packLangs = Lang.entries.filter { it != Lang.EN }
@@ -105,27 +183,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: TimeoutCancellationException) {
                 packStatus = { s -> s.downloadTimeout }
             } catch (e: Exception) {
-                val m = "${e.javaClass.simpleName} ${e.message ?: ""}".trim(); packStatus = { s -> s.downloadFailed(m) }
+                val m = "${e.javaClass.simpleName} ${e.message ?: ""}".trim()
+                packStatus = { s -> s.downloadFailed(m) }
             } finally {
                 downloading = false
             }
         }
     }
 
+    // ---------- connect ----------
+
     fun host() {
-        pin = Random.nextInt(1000, 10000).toString()
+        pin = Random.nextInt(100000, 1000000).toString()
         isHost = true
         start { mesh.host(pin, name, lang) }
     }
 
     fun join(code: String) {
+        val t = joinTarget ?: return
+        joinTarget = null
         pin = code.trim()
         isHost = false
-        start { mesh.join(pin, name, lang) }
+        start { mesh.join(t, pin, name, lang) }
     }
 
     private fun start(connect: () -> Unit) {
-        messages.clear(); roster.clear(); warning = null
+        messages.clear(); roster.clear(); warning = null; status = null
         if (!voice.supports(lang)) warning = { s -> s.noVoice(lang.label) }
         screen = Screen.SESSION
         connect()
@@ -133,7 +216,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun leave() {
         speech.stop(); voice.stop(); mesh.stop()
-        micOn = false; screen = Screen.SETUP; status = null
+        micOn = false; status = null
+        open(Screen.HOME)
     }
 
     // ---------- session ----------

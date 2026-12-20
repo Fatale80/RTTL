@@ -1,6 +1,7 @@
 package com.rttl
 
 import android.content.Context
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
 import com.google.android.gms.nearby.connection.ConnectionInfo
@@ -18,57 +19,89 @@ import org.json.JSONObject
 
 /**
  * Star network over Nearby Connections (Bluetooth / Wi-Fi Direct, no internet).
- * Host relays every message to all other peers. Links are encrypted by Nearby;
- * the session PIN filters who may connect.
+ * Hosts advertise "RTTL|<name>" so every phone running the app sees them.
+ * The PIN is never broadcast: joiners send it in the connection request and
+ * the host rejects wrong ones. Links are encrypted by Nearby.
  */
 class Mesh(
     context: Context,
     private val onStatus: (Txt) -> Unit,
     private val onRoster: (List<String>) -> Unit,
     private val onMessage: (JSONObject) -> Unit,
+    private val onSessions: (List<Session>) -> Unit,
 ) {
     private val client = Nearby.getConnectionsClient(context)
     private val strategy = Strategy.P2P_STAR
     private val service = "com.rttl.v1"
+    private val prefix = "RTTL|"
 
     private val connected = linkedSetOf<String>()
     private val pendingNames = mutableMapOf<String, String>()
     private val peerInfo = linkedMapOf<String, String>()
+    private val found = linkedMapOf<String, Session>()
     private var pin = ""
     private var me = ""
     private var myLang = Lang.EN
     private var host = false
+    private var scanning = false
+    private var target: Session? = null
+    private var rejoin = false
 
     fun host(pin: String, name: String, lang: Lang) {
         stop(); this.pin = pin; me = name; myLang = lang; host = true
         client.startAdvertising(
-            "BL|$pin|$name", service, lifecycle,
+            prefix + name, service, lifecycle,
             AdvertisingOptions.Builder().setStrategy(strategy).build(),
         ).addOnSuccessListener { onStatus { it.hosting }; broadcastRoster() }
-            .addOnFailureListener { e -> onStatus { it.cantHost(e.message ?: "") } }
+            .addOnFailureListener { e -> onStatus(err(e)) }
     }
 
-    fun join(pin: String, name: String, lang: Lang) {
-        stop(); this.pin = pin; me = name; myLang = lang; host = false
-        discover()
+    /** Find nearby hosts; results go to [onSessions]. */
+    fun scan(name: String, lang: Lang) {
+        me = name; myLang = lang
+        if (scanning || host) return
+        scanning = true
+        client.startDiscovery(service, discovery, DiscoveryOptions.Builder().setStrategy(strategy).build())
+            .addOnFailureListener { e ->
+                if (code(e) != 8002) { scanning = false; onStatus(err(e)) }
+            }
     }
 
-    private fun discover() {
-        client.startDiscovery(
-            service, discovery,
-            DiscoveryOptions.Builder().setStrategy(strategy).build(),
-        ).addOnSuccessListener { onStatus { it.lookingFor(pin) } }
-            .addOnFailureListener { e -> onStatus { it.cantSearch(e.message ?: "") } }
+    fun join(s: Session, pin: String, name: String, lang: Lang) {
+        this.pin = pin; me = name; myLang = lang; host = false; target = s
+        stopScan()
+        onStatus { it.connecting }
+        request(s.id)
     }
-
-    private fun joined(): Txt { val n = connected.size; return { it.hostingJoined(n) } }
 
     fun broadcast(j: JSONObject) = sendTo(connected.toList(), j)
 
     fun stop() {
         client.stopAdvertising(); client.stopDiscovery(); client.stopAllEndpoints()
-        connected.clear(); pendingNames.clear(); peerInfo.clear()
+        connected.clear(); pendingNames.clear(); peerInfo.clear(); found.clear()
+        scanning = false; host = false; rejoin = false; target = null
+        onSessions(emptyList())
     }
+
+    private fun stopScan() { client.stopDiscovery(); scanning = false }
+
+    private fun request(id: String) {
+        client.requestConnection("$pin|$me", id, lifecycle)
+            .addOnFailureListener { e -> onStatus(err(e)) }
+    }
+
+    private fun code(e: Exception): Int? = (e as? ApiException)?.statusCode
+
+    private fun err(e: Exception): Txt {
+        val c = code(e)
+        return when {
+            c == 8007 -> { s -> s.radioOff }
+            c != null && c in 8030..8050 -> { s -> s.permsMissing }
+            else -> { s -> s.error(c?.toString() ?: (e.message ?: "")) }
+        }
+    }
+
+    private fun joined(): Txt { val n = connected.size; return { it.hostingJoined(n) } }
 
     private fun sendTo(ids: List<String>, j: JSONObject) {
         if (ids.isEmpty()) return
@@ -84,36 +117,45 @@ class Mesh(
 
     private val discovery = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
-            if (!info.endpointName.startsWith("BL|$pin|")) return
-            client.stopDiscovery()
-            onStatus { it.connecting }
-            client.requestConnection("$pin|$me", endpointId, lifecycle)
-                .addOnFailureListener { onStatus { s -> s.connectRetry }; discover() }
+            if (!info.endpointName.startsWith(prefix)) return
+            val s = Session(endpointId, info.endpointName.removePrefix(prefix))
+            found[endpointId] = s
+            onSessions(found.values.toList())
+            if (rejoin && s.host == target?.host) {
+                rejoin = false; target = s; stopScan(); onStatus { it.connecting }; request(endpointId)
+            }
         }
 
-        override fun onEndpointLost(endpointId: String) {}
+        override fun onEndpointLost(endpointId: String) {
+            found.remove(endpointId)
+            onSessions(found.values.toList())
+        }
     }
 
     private val lifecycle = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
-            if (host && !info.endpointName.startsWith("$pin|")) {
-                client.rejectConnection(endpointId); return
+            if (host) {
+                if (info.endpointName.substringBefore("|") != pin) {
+                    client.rejectConnection(endpointId); return
+                }
+                pendingNames[endpointId] = info.endpointName.substringAfter("|")
+            } else {
+                pendingNames[endpointId] = target?.host ?: "Host"
             }
-            pendingNames[endpointId] =
-                if (host) info.endpointName.substringAfter("|")
-                else info.endpointName.split("|").getOrElse(2) { "Host" }
             client.acceptConnection(endpointId, payloads)
         }
 
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
             if (!result.status.isSuccess) {
-                onStatus { it.refused }; if (!host) discover(); return
+                if (!host) onStatus { it.wrongPin }
+                return
             }
             connected += endpointId
             if (host) {
                 onStatus(joined())
             } else {
-                val nm = pendingNames[endpointId] ?: ""; onStatus { it.connectedTo(nm) }
+                val nm = pendingNames[endpointId] ?: ""
+                onStatus { it.connectedTo(nm) }
                 sendTo(listOf(endpointId), JSONObject().put("type", "hello")
                     .put("name", me).put("lang", myLang.code))
             }
@@ -122,8 +164,12 @@ class Mesh(
         override fun onDisconnected(endpointId: String) {
             connected -= endpointId
             peerInfo.remove(endpointId)
-            if (host) { onStatus(joined()); broadcastRoster() }
-            else { onStatus { it.lostHost }; onRoster(emptyList()); discover() }
+            if (host) {
+                onStatus(joined()); broadcastRoster()
+            } else {
+                onStatus { it.lostHost }; onRoster(emptyList())
+                rejoin = true; scan(me, myLang)
+            }
         }
     }
 

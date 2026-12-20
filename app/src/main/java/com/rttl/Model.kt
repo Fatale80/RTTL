@@ -25,4 +25,6 @@ data class Msg(
     val mine: Boolean,
 )
 
-enum class Screen { SETUP, SESSION }
+enum class Screen { HOME, CHECKS, SHARE, SESSION }
+
+data class Session(val id: String, val host: String)

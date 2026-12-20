@@ -16,6 +16,14 @@ import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.tasks.await
 
+fun speechIntent(lang: Lang): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+    putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang.tag)
+    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+}
+
 /** Offline text translation (ML Kit on-device models, ~30 MB per language). */
 class TextTranslator {
     private val cache = mutableMapOf<String, Translator>()
@@ -36,12 +44,12 @@ class TextTranslator {
 }
 
 /** Generic system voice (Android TTS). Reports when its queue is empty. */
-class Voice(context: Context) {
+class Voice(context: Context, private val onReady: () -> Unit = {}) {
     private val main = Handler(Looper.getMainLooper())
     private var ready = false
     private var pending = 0
     private var onIdle: (() -> Unit)? = null
-    private val tts = TextToSpeech(context) { ready = it == TextToSpeech.SUCCESS }
+    private val tts = TextToSpeech(context) { ready = it == TextToSpeech.SUCCESS; main.post(onReady) }
 
     init {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -136,14 +144,7 @@ class Speech(
         if (!useOnDevice && !SpeechRecognizer.isRecognitionAvailable(context)) {
             onProblem { it.noRecognizer }; return
         }
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang.tag)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        }
-        runCatching { rec?.startListening(intent) }
+        runCatching { rec?.startListening(speechIntent(lang)) }
             .onFailure { e -> onProblem { it.micError(e.message ?: "") }; again(1000) }
     }
 

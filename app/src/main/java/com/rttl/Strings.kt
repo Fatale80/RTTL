@@ -41,6 +41,35 @@ interface Str {
     val lostHost: String
     fun cantHost(msg: String): String
     fun cantSearch(msg: String): String
+    val radioOff: String
+    val permsMissing: String
+    val wrongPin: String
+    fun error(msg: String): String
+    val setup: String
+    fun setupReady(n: Int, total: Int): String
+    val permissions: String
+    val bluetooth: String
+    val wifi: String
+    val location: String
+    val packs: String
+    fun speech(lang: String): String
+    fun voiceItem(lang: String): String
+    val allow: String
+    val turnOn: String
+    val install: String
+    val openSettings: String
+    val cantCheck: String
+    val nearby: String
+    val searching: String
+    val needSetup: String
+    fun enterPin(host: String): String
+    val cancel: String
+    val shareApp: String
+    val shareSend: String
+    val shareQr: String
+    val qrHint: String
+    val noIp: String
+    val back: String
 }
 
 fun strings(lang: Lang): Str = when (lang) {
@@ -50,6 +79,35 @@ fun strings(lang: Lang): Str = when (lang) {
 }
 
 object En : Str {
+    override val radioOff = "Turn on Bluetooth, Wi-Fi and Location (see Setup)"
+    override val permsMissing = "Missing permissions (see Setup)"
+    override val wrongPin = "Wrong PIN or the host refused"
+    override fun error(msg: String) = "Error: $msg"
+    override val setup = "Setup"
+    override fun setupReady(n: Int, total: Int) = "Setup: $n/$total ready"
+    override val permissions = "Permissions (mic, nearby devices, location)"
+    override val bluetooth = "Bluetooth on"
+    override val wifi = "Wi-Fi on (no network needed)"
+    override val location = "Location on"
+    override val packs = "Translation packs"
+    override fun speech(lang: String) = "Offline speech recognition: $lang"
+    override fun voiceItem(lang: String) = "Voice: $lang"
+    override val allow = "Allow"
+    override val turnOn = "Turn on"
+    override val install = "Install"
+    override val openSettings = "Settings"
+    override val cantCheck = "Can't check on this phone"
+    override val nearby = "Nearby sessions"
+    override val searching = "Searching for sessions…"
+    override val needSetup = "Finish Setup to find sessions"
+    override fun enterPin(host: String) = "Enter the 6-digit PIN shown on $host"
+    override val cancel = "Cancel"
+    override val shareApp = "Share app"
+    override val shareSend = "Send app (Quick Share, Bluetooth…)"
+    override val shareQr = "Download by QR code"
+    override val qrHint = "Both phones on the same Wi-Fi or this phone's hotspot. Scan with the camera, download, install. Keep this screen open."
+    override val noIp = "Connect to Wi-Fi or turn on hotspot to show the QR code"
+    override val back = "Back"
     override val tagline = "Talk in your language. Everyone hears theirs. Works offline."
     override val yourName = "Your name"
     override val iSpeak = "I speak"
@@ -97,6 +155,35 @@ object En : Str {
 }
 
 object Hu : Str {
+    override val radioOff = "Kapcsold be a Bluetootht, a Wi-Fit és a helymeghatározást (lásd Beállítás)"
+    override val permsMissing = "Hiányzó engedélyek (lásd Beállítás)"
+    override val wrongPin = "Hibás PIN, vagy a gazda elutasította"
+    override fun error(msg: String) = "Hiba: $msg"
+    override val setup = "Beállítás"
+    override fun setupReady(n: Int, total: Int) = "Beállítás: $n/$total kész"
+    override val permissions = "Engedélyek (mikrofon, közeli eszközök, hely)"
+    override val bluetooth = "Bluetooth bekapcsolva"
+    override val wifi = "Wi-Fi bekapcsolva (hálózat nem kell)"
+    override val location = "Helymeghatározás bekapcsolva"
+    override val packs = "Fordítási csomagok"
+    override fun speech(lang: String) = "Offline beszédfelismerés: $lang"
+    override fun voiceItem(lang: String) = "Hang: $lang"
+    override val allow = "Engedélyez"
+    override val turnOn = "Bekapcsol"
+    override val install = "Telepít"
+    override val openSettings = "Beállítások"
+    override val cantCheck = "Ezen a telefonon nem ellenőrizhető"
+    override val nearby = "Közeli munkamenetek"
+    override val searching = "Munkamenetek keresése…"
+    override val needSetup = "A kereséshez fejezd be a Beállítást"
+    override fun enterPin(host: String) = "Add meg a(z) $host által mutatott 6 jegyű PIN-t"
+    override val cancel = "Mégse"
+    override val shareApp = "Alkalmazás megosztása"
+    override val shareSend = "Alkalmazás küldése (Quick Share, Bluetooth…)"
+    override val shareQr = "Letöltés QR-kóddal"
+    override val qrHint = "Mindkét telefon ugyanazon a Wi-Fin vagy ennek a telefonnak a hotspotján legyen. Olvasd be a kamerával, töltsd le, telepítsd. Ez a képernyő maradjon nyitva."
+    override val noIp = "A QR-kódhoz csatlakozz Wi-Fihez vagy kapcsold be a hotspotot"
+    override val back = "Vissza"
     override val tagline = "Beszélj a saját nyelveden. Mindenki a sajátján hallja. Internet nélkül is működik."
     override val yourName = "Neved"
     override val iSpeak = "Az én nyelvem"
@@ -144,6 +231,35 @@ object Hu : Str {
 }
 
 object Cs : Str {
+    override val radioOff = "Zapněte Bluetooth, Wi-Fi a polohu (viz Nastavení)"
+    override val permsMissing = "Chybí oprávnění (viz Nastavení)"
+    override val wrongPin = "Špatný PIN nebo hostitel odmítl"
+    override fun error(msg: String) = "Chyba: $msg"
+    override val setup = "Nastavení"
+    override fun setupReady(n: Int, total: Int) = "Nastavení: $n/$total hotovo"
+    override val permissions = "Oprávnění (mikrofon, zařízení v okolí, poloha)"
+    override val bluetooth = "Bluetooth zapnuto"
+    override val wifi = "Wi-Fi zapnuto (síť není potřeba)"
+    override val location = "Poloha zapnuta"
+    override val packs = "Balíčky překladu"
+    override fun speech(lang: String) = "Offline rozpoznávání řeči: $lang"
+    override fun voiceItem(lang: String) = "Hlas: $lang"
+    override val allow = "Povolit"
+    override val turnOn = "Zapnout"
+    override val install = "Instalovat"
+    override val openSettings = "Nastavení"
+    override val cantCheck = "Na tomto telefonu nelze ověřit"
+    override val nearby = "Relace v okolí"
+    override val searching = "Hledání relací…"
+    override val needSetup = "Pro hledání dokončete Nastavení"
+    override fun enterPin(host: String) = "Zadejte 6místný PIN zobrazený na zařízení $host"
+    override val cancel = "Zrušit"
+    override val shareApp = "Sdílet aplikaci"
+    override val shareSend = "Odeslat aplikaci (Quick Share, Bluetooth…)"
+    override val shareQr = "Stažení přes QR kód"
+    override val qrHint = "Oba telefony ve stejné Wi-Fi nebo na hotspotu tohoto telefonu. Naskenujte fotoaparátem, stáhněte a nainstalujte. Nechte tuto obrazovku otevřenou."
+    override val noIp = "Pro QR kód se připojte k Wi-Fi nebo zapněte hotspot"
+    override val back = "Zpět"
     override val tagline = "Mluvte svým jazykem. Každý slyší ten svůj. Funguje i offline."
     override val yourName = "Vaše jméno"
     override val iSpeak = "Mluvím"

@@ -12,17 +12,24 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > release.keystore; fi
       - name: Build
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: gradle assembleRelease --no-daemon --stacktrace
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk RTTL-${{ github.run_number }}.apk
+        run: cp app/build/outputs/apk/release/app-release.apk RTTL-${{ github.run_number }}.apk && cp RTTL-${{ github.run_number }}.apk RTTL.apk
       - uses: actions/upload-artifact@v4
         with:
           name: RTTL-apk
@@ -32,4 +39,6 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: RTTL build ${{ github.run_number }}
-          files: RTTL-*.apk
+          files: |
+            RTTL-*.apk
+            RTTL.apk
